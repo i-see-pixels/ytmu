@@ -1,6 +1,6 @@
 # ytmu: high-level design
 
-Status: agreed, 2027-01-01. Steps 1 and 2 of the build order are done.
+Status: agreed, 2027-01-01. Steps 1 to 3 of the build order are done.
 
 ytmu is a native, audio-only YouTube music player: search, play, queue. The first version has no login, library sync or downloads.
 
@@ -74,7 +74,7 @@ The prefix avoids a clash with Rust's built-in `core` crate. Storage gets its ow
 A small Python script that ytmu starts once and keeps running, so `yt-dlp` is loaded only once. It contains no app logic.
 
 - **Protocol:** one JSON object per line. Each request has an ID that its reply repeats, so replies can arrive in any order. `yt-dlp`'s own logging goes to stderr so it can't corrupt replies.
-- **Workers:** two, each with its own `yt-dlp` instance. Early lookups may use only one, so a click never waits behind them. Running two at once is not yet measured.
+- **Workers:** two, each with its own `yt-dlp` instance. Early lookups may use only one, so a click never waits behind them. Two at once works; its effect on speed is not yet measured.
 - **Lifetime:** it starts with the app, in the background, and exits when its stdin closes, so it can't outlive ytmu. If it crashes, pending requests fail and it is restarted on the next request.
 
 Rust code sees none of this: it sits behind `MusicCatalog`.
@@ -84,6 +84,7 @@ Rust code sees none of this: it sits behind `MusicCatalog`.
 A sketch; exact signatures are settled when they are built.
 
 ```rust
+#[async_trait]                  // lets the UI hold any catalog as `dyn MusicCatalog`
 trait MusicCatalog {            // implemented by ytmu-youtube
     async fn search(&self, query: &str) -> Result<Vec<Track>, CatalogError>;
     async fn resolve(&self, id: &TrackId) -> Result<AudioSource, CatalogError>;
@@ -97,7 +98,7 @@ trait AudioPlayer {             // implemented by ytmu-player
 }                               // plus a channel of PlayerEvent: Started, Position, Ended, Failed
 ```
 
-`AudioSource` (URL, headers, expiry) passes from catalog to player; views never use it.
+`AudioSource` passes from catalog to player; views never use it. For now it holds only a location: streams play at the same speed without yt-dlp's suggested headers, and the expiry is added with the cache in step 6.
 
 ## Playing a track
 
@@ -178,7 +179,7 @@ Each step runs on its own.
 
 1. Workspace and one GPUI window. **Done.**
 2. `ytmu-core`, and libmpv playing a local file from Rust. **Done.**
-3. `ytmu-youtube` with the helper; play one hardcoded track.
+3. `ytmu-youtube` with the helper; play one hardcoded track. **Done.**
 4. Player bar: play/pause, seek, volume.
 5. Search and results.
 6. Queue, early lookups and stream cache.
@@ -187,5 +188,7 @@ Each step runs on its own.
 ## Risks
 
 - **YouTube changes break lookups.** Keep yt-dlp updatable separately from ytmu. Its use may also conflict with YouTube's terms.
+- **Lookup time depends on the computer.** The same lookups took 5 s and later 9 s on one laptop, because its CPU was running slower.
+- **Live streams don't play.** They need the HLS manifests that are skipped for speed. Decide in step 5 whether to support them or hide them from results.
 - **Shipping size.** The app needs Python, `yt-dlp`, Deno (a 43 MB download) and libmpv. Python is usually present on Linux but not on Windows. Start by using installed copies of the tools; decide on bundling at packaging time.
 - **Licences.** Check libmpv's build licence and the `libmpv2` crate (LGPL-2.1) before distributing.

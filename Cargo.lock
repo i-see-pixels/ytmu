@@ -8241,14 +8241,19 @@ dependencies = [
 name = "ytmu"
 version = "0.1.0"
 dependencies = [
+ "futures-lite",
  "gpui-kit",
+ "ytmu-core",
+ "ytmu-player",
  "ytmu-ui",
+ "ytmu-youtube",
 ]
 
 [[package]]
 name = "ytmu-core"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
  "thiserror 2.0.31",
 ]
 
@@ -8267,6 +8272,18 @@ name = "ytmu-ui"
 version = "0.1.0"
 dependencies = [
  "gpui-kit",
+]
+
+[[package]]
+name = "ytmu-youtube"
+version = "0.1.0"
+dependencies = [
+ "async-channel",
+ "async-trait",
+ "futures-lite",
+ "serde",
+ "serde_json",
+ "ytmu-core",
 ]
 
 [[package]]

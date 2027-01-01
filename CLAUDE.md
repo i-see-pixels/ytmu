@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 `ytmu` is a desktop music player for YouTube in Rust. It is **audio only: it never shows video**. It is built on [GPUI](https://gpui.rs) (Zed's GPU-accelerated UI framework). Targets are Linux, macOS and Windows. **Linux comes first**, but platform-specific code must stay isolated so the other two can be added later.
 
-**Status (2027-01-02):** steps 1 and 2 of the build order in `docs/DESIGN.md` are done: `ytmu` and `ytmu-ui` open one window, and `ytmu-core` and `ytmu-player` play audio through libmpv. The window and the player are not connected yet. Add each remaining crate when its step needs it.
+**Status (2027-01-02):** steps 1 to 3 of the build order in `docs/DESIGN.md` are done. All five crates exist: the window opens, and `ytmu-youtube` and `ytmu-player` can find and play a YouTube track, but only from an example. The window isn't connected to them yet (step 4).
 
 ## Working with the user
 
@@ -22,11 +22,15 @@ This is also a learning project: the user wants to understand how Rust applicati
 The first build takes about 6 minutes; after that, rebuilding our own crates takes seconds.
 
 ```bash
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt  # once: yt-dlp and Deno
+
 cargo run                                       # run the app
 cargo run -p ytmu-player --example play -- <file>  # hear the player without the UI
+cargo run --example play_track                     # find and play a YouTube track (needs .venv)
 cargo check --workspace                         # fast type check
 cargo test --workspace                          # all tests
 cargo test -p <crate> <test_name>               # a single test
+cargo test -p ytmu-youtube -- --ignored         # the test that uses the real site
 cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --all
 ```
@@ -46,6 +50,7 @@ Read `docs/DESIGN.md` before structural work: it has the crate layout, interface
 
 - `yt-dlp` runs inside a long-running Python helper owned by `ytmu-youtube`, speaking JSON lines over stdin/stdout. Starting it per request nearly doubles lookup time.
 - Finding a stream still takes about 5 s, mostly CPU, so it always runs in the background. Only the top search result and the next queued track are looked up early.
+- When lookups start failing, update first: `.venv/bin/pip install -U -r requirements.txt`. YouTube changes often.
 - yt-dlp needs Deno. Ubuntu's QuickJS works but takes over 40 s per lookup.
 - YouTube extraction breaks often. yt-dlp's formats stay inside `ytmu-youtube`; an `AudioSource` may pass to the player, but views never use it.
 

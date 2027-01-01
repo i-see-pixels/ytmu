@@ -8,5 +8,11 @@ publish.workspace = true
 gpui-kit.workspace = true
 ytmu-ui.workspace = true
 
+[dev-dependencies]
+futures-lite.workspace = true
+ytmu-core.workspace = true
+ytmu-player.workspace = true
+ytmu-youtube.workspace = true
+
 [lints]
 workspace = true

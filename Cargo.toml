@@ -11,11 +11,17 @@ publish = false
 # Versions live here once; each crate opts in with `name.workspace = true`.
 [workspace.dependencies]
 ytmu-core = { path = "crates/ytmu-core" }
+ytmu-player = { path = "crates/ytmu-player" }
 ytmu-ui = { path = "crates/ytmu-ui" }
+ytmu-youtube = { path = "crates/ytmu-youtube" }
 
 async-channel = "2"
+async-trait = "0.1"
+futures-lite = "2"
 # Without its default "render" feature, which is only for drawing video.
 libmpv2 = { version = "7.0.1", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 tempfile = "3"
 thiserror = "2"
 
