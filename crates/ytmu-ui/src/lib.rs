@@ -5,6 +5,7 @@ mod artwork;
 mod assets;
 mod format;
 mod lookups;
+mod media_session;
 mod player_bar;
 mod player_model;
 mod queue_panel;
@@ -18,6 +19,7 @@ mod fakes;
 
 pub use app_view::AppView;
 pub use assets::Assets;
+pub use media_session::connect_media_controls;
 pub use player_bar::PlayerBar;
 pub use player_model::PlayerModel;
 pub use queue_panel::QueuePanel;

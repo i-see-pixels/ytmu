@@ -25,6 +25,7 @@ fn main() -> ExitCode {
 fn run() -> Result<(), Box<dyn Error>> {
     let catalog = Arc::new(YtDlpCatalog::new(python())?);
     let (player, events) = MpvPlayer::new()?;
+    let (media_controls, media_commands) = ytmu_media::start();
 
     gpui_kit::application()
         .with_assets(ytmu_ui::Assets)
@@ -34,6 +35,7 @@ fn run() -> Result<(), Box<dyn Error>> {
 
             let search = cx.new(|_| SearchModel::new(catalog.clone()));
             let player = cx.new(|cx| PlayerModel::new(catalog, Box::new(player), events, cx));
+            ytmu_ui::connect_media_controls(&player, media_controls, media_commands, cx);
             let window = gpui_kit::open_window(window_options(cx), cx, |window, cx| {
                 cx.new(|cx| AppView::new(search, player, window, cx))
             });

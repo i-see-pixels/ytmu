@@ -1,0 +1,16 @@
+[package]
+name = "ytmu-media"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+async-channel.workspace = true
+ytmu-core.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+futures-lite.workspace = true
+mpris-server.workspace = true
+
+[lints]
+workspace = true

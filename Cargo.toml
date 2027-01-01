@@ -11,6 +11,7 @@ publish = false
 # Versions live here once; each crate opts in with `name.workspace = true`.
 [workspace.dependencies]
 ytmu-core = { path = "crates/ytmu-core" }
+ytmu-media = { path = "crates/ytmu-media" }
 ytmu-player = { path = "crates/ytmu-player" }
 ytmu-ui = { path = "crates/ytmu-ui" }
 ytmu-youtube = { path = "crates/ytmu-youtube" }
@@ -26,6 +27,7 @@ libmpv2 = { version = "7.0.1", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tempfile = "3"
+mpris-server = "0.11"
 thiserror = "2"
 ureq = "3"
 

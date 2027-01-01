@@ -1,6 +1,6 @@
 # ytmu: high-level design
 
-Status: agreed, 2027-01-01. Steps 1 to 6 of the build order are done.
+Status: agreed, 2027-01-01. Steps 1 to 7 of the build order are done.
 
 ytmu is a native, audio-only YouTube music player: search, play, queue. The first version has no login, library sync or downloads. How it should look is in [UI_DESIGN.md](UI_DESIGN.md).
 
@@ -27,6 +27,7 @@ About 3.5 s of each lookup is Deno solving YouTube's JavaScript from scratch. Th
 | Search, recommendations | `ytmusicapi`, in the same Python helper | Searches YouTube Music's songs, so results have artist, album, length and artwork, and no live streams. 0.4-0.8 s, against 1.4 s for `yt-dlp`, which returned re-uploads and live radio |
 | Streams | `yt-dlp` + Deno, in a long-running Python helper | Works today; follows YouTube's changes; can be updated without rebuilding ytmu |
 | Audio | libmpv via the `libmpv2` crate | Streaming, Opus and seeking proven here; the Rust binding plays local files |
+| Media keys on Linux | MPRIS via the `mpris-server` crate | The standard that desktops use. `souvlaki` also covers macOS and Windows, but on Linux it wakes up 100 times a second and always claims there is a next track |
 | UI | `gpui-kit` | Text input, sliders and virtual lists are ready-made; the player bar, track rows, queue and layout are hand-written. The first window uses only the GPUI part |
 
 ## Crates
@@ -39,25 +40,30 @@ flowchart TD
     ui["<b>ytmu-ui</b><br/>views, PlayerModel, SearchModel"]
     youtube["<b>ytmu-youtube</b><br/>implements MusicCatalog"]
     player["<b>ytmu-player</b><br/>implements AudioPlayer"]
+    media["<b>ytmu-media</b><br/>implements MediaControls"]
     core["<b>ytmu-core</b><br/>Track, Queue, playback state, traits"]
 
     app --> ui
     app --> youtube
     app --> player
+    app --> media
     ui --> core
     youtube --> core
     player --> core
+    media --> core
 
     helper(["Python helper<br/>ytmusicapi, yt-dlp + Deno"])
     mpv(["libmpv"])
     yt(["YouTube"])
     speakers(["Speakers"])
+    desktop(["Desktop and media keys"])
 
     youtube -. "JSON lines over stdin/stdout" .-> helper
     helper -. "search, stream URL" .-> yt
     player -. "C library" .-> mpv
     mpv -. "fetches audio" .-> yt
     mpv -.-> speakers
+    media -. "MPRIS" .-> desktop
 ```
 
 | Crate | Owns | Must not know about |
@@ -65,6 +71,7 @@ flowchart TD
 | `ytmu-core` | `Track`, `Queue`, playback state, the traits below | GPUI, yt-dlp, mpv |
 | `ytmu-youtube` | The helper script and its process, parsing its replies | GPUI, mpv |
 | `ytmu-player` | The mpv handle and its event thread | GPUI, YouTube |
+| `ytmu-media` | The system's media controls. All code for one system is in one module; systems without one do nothing | GPUI, mpv, YouTube |
 | `ytmu-ui` | Views, the `PlayerModel` and `SearchModel` entities, and remembering streams | Which adapters are in use |
 | `ytmu` | Creating the adapters and opening the window | Everything else |
 
@@ -99,6 +106,10 @@ trait AudioPlayer {             // implemented by ytmu-player
     fn seek(&self, to: Duration) -> Result<(), PlayerError>;
     fn set_volume(&self, volume: Volume) -> Result<(), PlayerError>;
 }                               // plus a channel of PlayerEvent: Started, Position, Ended, Failed
+
+trait MediaControls {           // implemented by ytmu-media
+    fn update(&self, now_playing: NowPlaying);
+}                               // plus a channel of MediaCommand: Play, Pause, Next, SeekTo, ...
 ```
 
 `AudioSource` passes from catalog to player; views never use it. It holds a location (streams play at the same speed without yt-dlp's suggested headers) and and when it expires, which YouTube puts in the stream's address.
@@ -173,8 +184,9 @@ Each adapter has its own error type and maps tool output to cases the UI can act
 ## Testing
 
 - `ytmu-core`: plain unit tests for the queue and state changes.
-- `ytmu-youtube`: parse saved helper replies, and run against a fake helper to cover crashes and out-of-order replies, with no network. Two tests use the real site and are ignored by default.
+- `ytmu-youtube`: parse saved helper replies, and run against a fake helper to cover crashes and out-of-order replies, with no network. Three tests use the real site and are ignored by default.
 - `ytmu-player`: play a generated tone to mpv's `null` output.
+- `ytmu-media`: plain unit tests, and one ignored-by-default test that controls it over the real desktop bus.
 - `ytmu-ui`: `#[gpui_kit::test]` with fake catalog and player.
 
 ## Build order
@@ -187,7 +199,9 @@ Each step runs on its own.
 4. Player bar: play/pause, seek, volume. **Done.**
 5. Search and results, styled after YouTube Music. **Done.**
 6. Queue, early lookups and remembered streams. **Done.**
-7. Media keys (MPRIS on Linux), then packaging, then macOS and Windows.
+7. Media keys on Linux (MPRIS). **Done.**
+8. Packaging for Linux, including the desktop entry and app icon.
+9. macOS and Windows.
 
 ## Risks
 
@@ -196,4 +210,4 @@ Each step runs on its own.
 - **Slow DNS delays the start.** On one network, IPv6 name lookups intermittently hung for 15 s, which delayed mpv (and `curl`) by the same time. ytmu shows "Starting…" meanwhile. `RES_OPTIONS=no-aaaa` skips those lookups on Linux, but isn't set by ytmu because it would break IPv6-only networks.
 - **Live streams don't play.** They need the HLS manifests that are skipped for speed. Song search never returns them, so they can't be picked.
 - **Shipping size.** The app needs Python, `yt-dlp`, Deno (a 43 MB download) and libmpv. Python is usually present on Linux but not on Windows. Start by using installed copies of the tools; decide on bundling at packaging time.
-- **Licences.** Check libmpv's build licence and the `libmpv2` crate (LGPL-2.1) before distributing.
+- **Licences.** Check libmpv's build licence the `libmpv2` crate (LGPL-2.1) and `mpris-server` (MPL-2.0) before distributing.

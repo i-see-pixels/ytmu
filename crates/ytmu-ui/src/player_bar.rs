@@ -54,6 +54,7 @@ impl PlayerBar {
         let subscriptions = [
             cx.observe_in(&player, window, |this, _, window, cx| {
                 this.sync_seek_slider(window, cx);
+                this.sync_volume_slider(window, cx);
                 cx.notify();
             }),
             cx.subscribe(&seek_slider, Self::on_seek_slider),
@@ -84,6 +85,17 @@ impl PlayerBar {
         self.seek_slider.update(cx, |slider, cx| {
             slider.set_max(duration.max(1.0), window, cx);
             slider.set_value(position, window, cx);
+        });
+    }
+
+    /// Media keys and the desktop can change the volume too.
+    fn sync_volume_slider(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let volume = f32::from(self.player.read(cx).volume().percent());
+        self.volume_slider.update(cx, |slider, cx| {
+            // While dragging, the slider is only a fraction of a percent off.
+            if (slider.value().end() - volume).abs() >= 1. {
+                slider.set_value(volume, window, cx);
+            }
         });
     }
 
@@ -406,6 +418,22 @@ mod tests {
         cx.update(|window, cx| {
             window.render_frame(cx);
             assert!(window.try_find("player-error").is_some());
+        });
+    }
+
+    #[gpui_kit::test]
+    fn the_volume_slider_follows_other_controls(cx: &mut TestAppContext) {
+        let fakes = Fakes::new();
+        let (bar, cx) = playing_bar(&fakes, cx);
+
+        bar.update(cx, |bar, cx| {
+            bar.player
+                .update(cx, |player, cx| player.set_volume(Volume::new(20), cx));
+        });
+        cx.run_until_parked();
+
+        bar.read_with(cx, |bar, cx| {
+            assert_eq!(bar.volume_slider.read(cx).value().end(), 20.);
         });
     }
 }
