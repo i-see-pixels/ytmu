@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 `ytmu` is a desktop music player for YouTube in Rust. It is **audio only: it never shows video**. It is built on [GPUI](https://gpui.rs) (Zed's GPU-accelerated UI framework). Targets are Linux, macOS and Windows. **Linux comes first**, but platform-specific code must stay isolated so the other two can be added later.
 
-**Status (2027-01-02):** steps 1 to 3 of the build order in `docs/DESIGN.md` are done. All five crates exist: the window opens, and `ytmu-youtube` and `ytmu-player` can find and play a YouTube track, but only from an example. The window isn't connected to them yet (step 4).
+**Status (2027-01-02):** steps 1 to 4 of the build order in `docs/DESIGN.md` are done. The app plays a YouTube track with play/pause, seek and volume. There is no search yet, so `AppView` has a temporary button that plays a sample track; remove it in step 5.
 
 ## Working with the user
 
@@ -24,7 +24,7 @@ The first build takes about 6 minutes; after that, rebuilding our own crates tak
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt  # once: yt-dlp and Deno
 
-cargo run                                       # run the app
+cargo run                                       # run the app (needs .venv; set YTMU_PYTHON to use another Python)
 cargo run -p ytmu-player --example play -- <file>  # hear the player without the UI
 cargo run --example play_track                     # find and play a YouTube track (needs .venv)
 cargo check --workspace                         # fast type check
@@ -54,14 +54,15 @@ Read `docs/DESIGN.md` before structural work: it has the crate layout, interface
 - yt-dlp needs Deno. Ubuntu's QuickJS works but takes over 40 s per lookup.
 - YouTube extraction breaks often. yt-dlp's formats stay inside `ytmu-youtube`; an `AudioSource` may pass to the player, but views never use it.
 
-Agreed with the user: yt-dlp + Deno, libmpv (`libmpv2` crate), and `gpui-kit`. The first window uses only its GPUI re-export, for learning; the player bar, track rows, queue and layout are hand-written.
+Agreed with the user: yt-dlp + Deno, libmpv (`libmpv2` crate), and `gpui-kit`. The player bar, track rows, queue and layout are hand-written; sliders, buttons and text inputs come from `gpui-kit`.
 
 ## GPUI notes
 
 Checked against the `gpui` 0.3.0 source. GPUI is pre-1.0 with breaking releases, and most online examples predate this version, so check the API in `~/.cargo/registry/src/*/gpui-*/` (including its `examples/`) rather than relying on memory.
 
-- We depend only on `gpui-kit`, which re-exports GPUI: write `gpui_kit::...`, and start the app with `gpui_kit::application()`. Its `component` and `assets` features are off until we need ready-made widgets; turning on `component` also requires calling `gpui_kit::init(cx)`.
+- We depend only on `gpui-kit`, which re-exports GPUI: write `gpui_kit::...`, and start the app with `gpui_kit::application()`. Tests that render components must call `gpui_kit::init` first. Use `AllAssets`: with the default `Assets`, many icons (such as volume) are silently blank.
 - `open_window` returns a `Task`, not a `Result`. Dropping it early cancels the window.
 - State lives in `Entity<T>`; after changing it, call `cx.notify()` to trigger a re-render.
 - Never block the foreground thread: do network, subprocess and decoding work in background tasks. A `Task` is cancelled when dropped, so store it or detach it.
 - UI tests use `#[gpui_kit::test]` with `TestAppContext`, and the `test-support` feature in dev-dependencies. Give an element an `.id(..)` and `.test_support()` so tests can `find` it; see `TESTING.md` in the `gpui-kit` crate source.
+- `ytmu-ui` tests use the fake catalog and player in `fakes.rs`. To check the real app, build with `--features gpui-kit/driver` and set `GPUI_KIT_DRIVER=stdin`; it then takes commands such as `click id:play-pause` (see `src/driver.rs` in `gpui-kit`). Its `screenshot` command doesn't work on Linux.

@@ -7,6 +7,8 @@ use std::time::Duration;
 pub trait AudioPlayer {
     /// Replaces whatever is playing and starts as soon as enough is loaded.
     fn load(&self, source: &AudioSource) -> Result<(), PlayerError>;
+    /// Ends playback and forgets the audio. This is not reported as `Ended`.
+    fn stop(&self) -> Result<(), PlayerError>;
     fn set_paused(&self, paused: bool) -> Result<(), PlayerError>;
     /// Jumps to a position measured from the start. Fails if nothing is loaded.
     fn seek(&self, to: Duration) -> Result<(), PlayerError>;

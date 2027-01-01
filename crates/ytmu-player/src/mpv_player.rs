@@ -65,6 +65,10 @@ impl AudioPlayer for MpvPlayer {
         self.set_paused(false)
     }
 
+    fn stop(&self) -> Result<(), PlayerError> {
+        self.command("stop", &[])
+    }
+
     fn set_paused(&self, paused: bool) -> Result<(), PlayerError> {
         self.mpv
             .set_property("pause", paused)
@@ -217,6 +221,21 @@ mod tests {
         player.load(&source).unwrap();
 
         wait_for(&events, |event| *event == PlayerEvent::Ended);
+    }
+
+    #[test]
+    fn stopping_is_not_reported_as_the_end() {
+        let (player, events) = silent_player();
+        let (_file, source) = tone(Duration::from_millis(500));
+        player.load(&source).unwrap();
+        wait_for(&events, is_started);
+
+        player.stop().unwrap();
+
+        thread::sleep(Duration::from_millis(800)); // longer than the tone
+        while let Ok(event) = events.try_recv() {
+            assert!(matches!(event, PlayerEvent::Position(_)), "{event:?}");
+        }
     }
 
     #[test]

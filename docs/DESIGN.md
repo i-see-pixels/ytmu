@@ -1,6 +1,6 @@
 # ytmu: high-level design
 
-Status: agreed, 2027-01-01. Steps 1 to 3 of the build order are done.
+Status: agreed, 2027-01-01. Steps 1 to 4 of the build order are done.
 
 ytmu is a native, audio-only YouTube music player: search, play, queue. The first version has no login, library sync or downloads.
 
@@ -92,6 +92,7 @@ trait MusicCatalog {            // implemented by ytmu-youtube
 
 trait AudioPlayer {             // implemented by ytmu-player
     fn load(&self, source: &AudioSource) -> Result<(), PlayerError>;
+    fn stop(&self) -> Result<(), PlayerError>;
     fn set_paused(&self, paused: bool) -> Result<(), PlayerError>;
     fn seek(&self, to: Duration) -> Result<(), PlayerError>;
     fn set_volume(&self, volume: Volume) -> Result<(), PlayerError>;
@@ -117,7 +118,7 @@ sequenceDiagram
     Note over Catalog: about 5 s, or instant if cached
     Catalog-->>Model: AudioSource
     alt a newer track was clicked meanwhile
-        Model->>Model: ignore this result
+        Model->>Model: lookup was cancelled, nothing happens
     else still the current request
         Model->>Player: load(source)
         Model->>View: Buffering, redraw
@@ -155,7 +156,7 @@ Not drawn: clicking another track goes to `Resolving` from any state.
 Rules:
 
 1. **The UI thread never waits.** yt-dlp runs in background tasks; mpv events arrive on their own thread and reach the UI through a channel.
-2. **The latest click wins.** Each play request has an ID, and results for older requests are ignored.
+2. **The latest click wins.** Starting a new lookup drops the previous task, which cancels it, and stops the current sound. `Playback` ignores player events that don't fit its state, such as late ones from the previous track.
 3. **Look up early.** Resolve the top search result when results appear, and the next queued track when one starts. Never more than that: each lookup costs about 5 s of CPU.
 4. **Reuse streams.** Cache sources in memory until shortly before they expire (about 6 hours). If one fails early, resolve again once.
 5. **Don't repeat work.** If a clicked track is already being looked up early, wait for that lookup instead of starting another.
@@ -180,7 +181,7 @@ Each step runs on its own.
 1. Workspace and one GPUI window. **Done.**
 2. `ytmu-core`, and libmpv playing a local file from Rust. **Done.**
 3. `ytmu-youtube` with the helper; play one hardcoded track. **Done.**
-4. Player bar: play/pause, seek, volume.
+4. Player bar: play/pause, seek, volume. **Done.**
 5. Search and results.
 6. Queue, early lookups and stream cache.
 7. Media keys (MPRIS on Linux), then packaging, then macOS and Windows.
@@ -189,6 +190,7 @@ Each step runs on its own.
 
 - **YouTube changes break lookups.** Keep yt-dlp updatable separately from ytmu. Its use may also conflict with YouTube's terms.
 - **Lookup time depends on the computer.** The same lookups took 5 s and later 9 s on one laptop, because its CPU was running slower.
+- **Slow DNS delays the start.** On one network, IPv6 name lookups intermittently hung for 15 s, which delayed mpv (and `curl`) by the same time. ytmu shows "Starting…" meanwhile. `RES_OPTIONS=no-aaaa` skips those lookups on Linux, but isn't set by ytmu because it would break IPv6-only networks.
 - **Live streams don't play.** They need the HLS manifests that are skipped for speed. Decide in step 5 whether to support them or hide them from results.
 - **Shipping size.** The app needs Python, `yt-dlp`, Deno (a 43 MB download) and libmpv. Python is usually present on Linux but not on Windows. Start by using installed copies of the tools; decide on bundling at packaging time.
 - **Licences.** Check libmpv's build licence and the `libmpv2` crate (LGPL-2.1) before distributing.

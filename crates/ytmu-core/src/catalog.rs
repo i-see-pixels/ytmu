@@ -1,26 +1,12 @@
 use async_trait::async_trait;
 
-use crate::AudioSource;
+use crate::{AudioSource, TrackId};
 
 /// Finds music, and the audio that belongs to it.
 #[async_trait]
 pub trait MusicCatalog: Send + Sync {
     /// Finds playable audio for a track. This can take several seconds.
     async fn resolve(&self, id: &TrackId) -> Result<AudioSource, CatalogError>;
-}
-
-/// Identifies a track within its catalog.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct TrackId(String);
-
-impl TrackId {
-    pub fn new(id: impl Into<String>) -> Self {
-        Self(id.into())
-    }
-
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
 }
 
 /// Grouped by what the user can do about them.
