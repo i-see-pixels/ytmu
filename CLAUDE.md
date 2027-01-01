@@ -1,0 +1,59 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Project
+
+`ytmu` is a desktop music player for YouTube in Rust. It is **audio only: it never shows video**. It is built on [GPUI](https://gpui.rs) (Zed's GPU-accelerated UI framework). Targets are Linux, macOS and Windows. **Linux comes first**, but platform-specific code must stay isolated so the other two can be added later.
+
+**Status (2027-01-01): no code exists yet.** The architecture is the proposed design, not a description of existing files. Update this file as the code lands, and remove this notice once the workspace is scaffolded.
+
+## Working with the user
+
+This is also a learning project: the user wants to understand how Rust applications are built, and asked to be guided while building it.
+
+- Build in small increments that each compile and run. Don't generate large parts of the app in one go.
+- Before each increment, say what is being built and why it's designed that way. Afterwards, point to the lines that show the Rust or GPUI concept involved (ownership, traits, `Entity`, async tasks, ...).
+- When a design pattern is introduced, name it and say what problem it solves here. Don't add patterns the code doesn't need yet.
+- Explain non-obvious compiler errors instead of silently fixing them.
+
+## Commands
+
+These apply once the Cargo workspace exists.
+
+```bash
+cargo run                                       # run the app
+cargo check --workspace                         # fast type check
+cargo test --workspace                          # all tests
+cargo test -p <crate> <test_name>               # a single test
+cargo clippy --workspace --all-targets -- -D warnings
+cargo fmt --all
+```
+
+GPUI tracks the latest stable Rust and guarantees no MSRV; if it stops compiling after an upgrade, try `rustup update stable` first.
+
+Linux build packages (Ubuntu/Debian; a starting subset of Zed's `script/linux`, not yet verified by a build here):
+
+```bash
+sudo apt install build-essential pkg-config cmake clang libfontconfig-dev libwayland-dev \
+  libx11-xcb-dev libxkbcommon-x11-dev libssl-dev libvulkan1
+```
+
+## Architecture (proposed)
+
+Read `docs/DESIGN.md` before structural work: it has the crate layout, interfaces, playback flow, build order and the measurements behind them. In short: a Cargo workspace using ports and adapters, where `ytmu-ui`, `ytmu-youtube` (yt-dlp) and `ytmu-player` (libmpv) depend only on `ytmu-core`, and the `ytmu` binary wires them together.
+
+- Finding a stream takes 6-10 s, mostly CPU, so it always runs in the background and the next track is resolved ahead of time.
+- yt-dlp needs Deno. Ubuntu's QuickJS works but takes over 40 s per lookup.
+- YouTube extraction breaks often. yt-dlp's formats stay inside `ytmu-youtube`; an `AudioSource` may pass to the player, but views never use it.
+
+The technology choices (yt-dlp + Deno, libmpv, `gpui-kit`) are proposed and not yet confirmed by the user; confirm before building on them.
+
+## GPUI notes
+
+Checked against the `gpui` 0.3.0 source. GPUI is pre-1.0 with breaking releases, and most online examples predate this version, so check the API in `~/.cargo/registry/src/*/gpui-*/` (including its `examples/`) rather than relying on memory.
+
+- The application is started with `gpui_platform::application()`, from the separate `gpui_platform` crate. With plain `gpui`, its `wayland` and `x11` features are not on by default, so enable both for Linux.
+- State lives in `Entity<T>`; after changing it, call `cx.notify()` to trigger a re-render.
+- Never block the foreground thread: do network, subprocess and decoding work in background tasks. A `Task` is cancelled when dropped, so store it or detach it.
+- UI tests use `#[gpui::test]` with `TestAppContext`, and need `gpui`'s `test-support` feature in dev-dependencies.
