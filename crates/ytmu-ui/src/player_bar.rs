@@ -1,11 +1,10 @@
 use std::time::Duration;
 
 use gpui_kit::{
-    AppContext, Context, Entity, IntoElement, Render, SharedString, Subscription, TestSupportExt,
-    Window,
+    AppContext, Context, Entity, IntoElement, Pixels, Render, Subscription, TestSupportExt, Window,
     assets::IconName,
     component::{
-        ActiveTheme, Disableable, Icon, Sizable,
+        Disableable, Icon, Sizable, StyledExt,
         button::{Button, ButtonVariants},
         slider::{Slider, SliderEvent, SliderState},
     },
@@ -15,7 +14,18 @@ use gpui_kit::{
 };
 use ytmu_core::{PlaybackState, Volume};
 
-use crate::PlayerModel;
+use crate::{
+    PlayerModel,
+    artwork::artwork,
+    assets::SolidIcon,
+    format::{credits, format_time},
+    spinner::Spinner,
+    theme,
+};
+
+/// Both sides have the same width, so that the track is centred in the window.
+const SIDE_WIDTH: Pixels = px(200.);
+const SLIDER_HEIGHT: Pixels = px(24.);
 
 /// The bar along the bottom: what is playing, and the controls for it.
 pub struct PlayerBar {
@@ -103,152 +113,143 @@ impl PlayerBar {
         }
     }
 
-    fn play_button(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    /// Play or pause, and the time.
+    fn controls(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let playback = self.player.read(cx).playback();
         let busy = matches!(
             playback.state(),
             PlaybackState::Resolving | PlaybackState::Buffering
         );
         let (icon, label) = match playback.state() {
-            PlaybackState::Playing => (IconName::Pause, "Pause"),
-            _ => (IconName::Play, "Play"),
+            PlaybackState::Playing => (SolidIcon::Pause, "Pause"),
+            _ => (SolidIcon::Play, "Play"),
         };
+        let position = self.dragging_to.unwrap_or(playback.position());
+        let time = playback
+            .duration()
+            .map(|duration| format!("{} / {}", format_time(position), format_time(duration)));
 
-        Button::new("play-pause")
-            .primary()
-            .large()
-            .icon(Icon::new(icon))
-            .accessibility_label(label)
-            .loading(busy)
-            .disabled(playback.track().is_none())
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.player.update(cx, |player, cx| player.toggle(cx));
+        div()
+            .w(SIDE_WIDTH)
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap_3()
+            .child(
+                Button::new("play-pause")
+                    .ghost()
+                    .with_size(px(48.))
+                    .map(|button| match busy {
+                        true => button.child(Spinner::player_bar()),
+                        false => button.icon(Icon::new(icon)),
+                    })
+                    .accessibility_label(label)
+                    .disabled(busy || playback.track().is_none())
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.player.update(cx, |player, cx| player.toggle(cx));
+                    })),
+            )
+            .children(time.map(|time| {
+                div()
+                    .text_size(theme::CAPTION_TEXT)
+                    .text_color(theme::muted_text())
+                    .child(time)
             }))
     }
 
     fn track_info(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let playback = self.player.read(cx).playback();
-        let title = playback
-            .track()
-            .map_or("Nothing playing".into(), |track| track.title.clone());
-        let detail = match playback.state() {
-            PlaybackState::Resolving => "Finding audio…".into(),
-            PlaybackState::Buffering => "Starting…".into(),
-            _ => playback
-                .track()
-                .map(|track| track.artist.clone())
-                .unwrap_or_default(),
-        };
-
-        div()
-            .w(px(220.))
-            .flex_none()
-            .child(div().truncate().child(title))
-            .child(
-                div()
-                    .truncate()
-                    .text_sm()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(detail),
-            )
-    }
-
-    fn seek_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let playback = self.player.read(cx).playback();
-        let position = self.dragging_to.unwrap_or(playback.position());
-        let duration = playback.duration().unwrap_or_default();
-        let time = |time| {
-            div()
-                .w(px(56.))
-                .flex_none()
-                .text_sm()
-                .text_center()
-                .child(format_time(time))
-        };
+        let detail = div().truncate();
 
         div()
             .flex_1()
             .min_w_0()
             .flex()
             .items_center()
-            .gap_2()
-            .text_color(cx.theme().muted_foreground)
-            .child(time(position))
+            .justify_center()
+            .gap_4()
+            .children(playback.track().map(|track| {
+                let detail = match playback.state() {
+                    PlaybackState::Failed(reason) => detail
+                        .id("player-error")
+                        .test_support()
+                        .text_color(theme::error())
+                        .child(reason.clone())
+                        .into_any_element(),
+                    _ => detail
+                        .text_color(theme::secondary_text())
+                        .child(credits(track))
+                        .into_any_element(),
+                };
+                div()
+                    .min_w_0()
+                    .flex()
+                    .items_center()
+                    .gap_4()
+                    .child(artwork(track, theme::PLAYER_ARTWORK))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .child(div().truncate().font_medium().child(track.title.clone()))
+                            .child(detail),
+                    )
+            }))
+    }
+
+    fn volume_control(&self) -> impl IntoElement {
+        div()
+            .w(SIDE_WIDTH)
+            .flex_none()
+            .flex()
+            .items_center()
+            .justify_end()
+            .gap_3()
+            .text_color(theme::secondary_text())
+            .child(Icon::new(IconName::Volume2).size(px(20.)))
             .child(
-                div().flex_1().child(
-                    Slider::new(&self.seek_slider)
-                        .accessibility_label("Position")
-                        .disabled(!playback.can_seek()),
+                div().w(px(100.)).child(
+                    Slider::new(&self.volume_slider)
+                        .accessibility_label("Volume")
+                        .bg(theme::text())
+                        .text_color(theme::text()),
                 ),
             )
-            .child(time(duration))
     }
 
-    /// Takes the place of the seek bar, which has no use after a failure.
-    fn error_message(&self, reason: &str, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    /// Runs along the top edge of the bar, half above it and half below.
+    fn progress(&self) -> impl IntoElement {
         div()
-            .id("player-error")
-            .test_support()
-            .flex_1()
-            .min_w_0()
-            .text_sm()
-            .line_clamp(2)
-            .text_color(cx.theme().danger)
-            .child(SharedString::from(reason))
-    }
-
-    fn volume_control(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .w(px(130.))
-            .flex_none()
-            .flex()
-            .items_center()
-            .gap_2()
-            .text_color(cx.theme().muted_foreground)
-            .child(Icon::new(IconName::Volume2))
+            .absolute()
+            .top(-SLIDER_HEIGHT / 2.)
+            .left_0()
+            .right_0()
             .child(
-                div()
-                    .flex_1()
-                    .child(Slider::new(&self.volume_slider).accessibility_label("Volume")),
+                Slider::new(&self.seek_slider)
+                    .accessibility_label("Position")
+                    .bg(theme::brand())
+                    .text_color(theme::brand()),
             )
     }
 }
 
 impl Render for PlayerBar {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let middle = match self.player.read(cx).playback().state() {
-            PlaybackState::Failed(reason) => {
-                let reason = reason.clone();
-                self.error_message(&reason, cx).into_any_element()
-            }
-            _ => self.seek_bar(cx).into_any_element(),
-        };
+        let can_seek = self.player.read(cx).playback().can_seek();
 
         div()
+            .relative()
             .w_full()
+            .h(theme::PLAYER_BAR_HEIGHT)
             .flex_none()
             .flex()
             .items_center()
             .gap_4()
             .px_4()
-            .py_3()
-            .border_t_1()
-            .border_color(cx.theme().border)
-            .child(self.play_button(cx))
+            .bg(theme::player_bar())
+            .child(self.controls(cx))
             .child(self.track_info(cx))
-            .child(middle)
-            .child(self.volume_control(cx))
-    }
-}
-
-/// Formats as `m:ss`, or `h:mm:ss` from one hour.
-fn format_time(time: Duration) -> SharedString {
-    let total = time.as_secs();
-    let (hours, minutes, seconds) = (total / 3600, total / 60 % 60, total % 60);
-    if hours > 0 {
-        format!("{hours}:{minutes:02}:{seconds:02}").into()
-    } else {
-        format!("{minutes}:{seconds:02}").into()
+            .child(self.volume_control())
+            .when(can_seek, |bar| bar.child(self.progress()))
     }
 }
 
@@ -262,14 +263,31 @@ mod tests {
 
     const LENGTH: Duration = Duration::from_secs(200);
 
+    /// Places the bar as in the app, leaving room for the slider on its edge.
+    struct BarAtBottom(Entity<PlayerBar>);
+
+    impl Render for BarAtBottom {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div()
+                .size_full()
+                .flex()
+                .flex_col()
+                .justify_end()
+                .child(self.0.clone())
+        }
+    }
+
     /// A bar in a window, with a 200 second track playing.
     fn playing_bar<'a>(
         fakes: &Fakes,
         cx: &'a mut TestAppContext,
     ) -> (Entity<PlayerBar>, &'a mut VisualTestContext) {
-        cx.update(gpui_kit::init);
-        let player = fakes.model(cx);
-        let (bar, cx) = cx.add_window_view(|window, cx| PlayerBar::new(player.clone(), window, cx));
+        cx.update(theme::init);
+        let player = fakes.player_model(cx);
+        let (window, cx) = cx.add_window_view(|window, cx| {
+            BarAtBottom(cx.new(|cx| PlayerBar::new(player.clone(), window, cx)))
+        });
+        let bar = window.read_with(cx, |window, _| window.0.clone());
 
         player.update(cx, |player, cx| player.play(track("a"), cx));
         fakes.finish_lookup("a", Ok(AudioSource::new("a")));
@@ -334,7 +352,7 @@ mod tests {
     }
 
     #[gpui_kit::test]
-    fn a_failure_is_shown_instead_of_the_seek_bar(cx: &mut TestAppContext) {
+    fn a_failure_is_shown(cx: &mut TestAppContext) {
         let fakes = Fakes::new();
         let (_bar, cx) = playing_bar(&fakes, cx);
         cx.update(|window, cx| {
@@ -349,12 +367,5 @@ mod tests {
             window.render_frame(cx);
             assert!(window.try_find("player-error").is_some());
         });
-    }
-
-    #[test]
-    fn formats_times() {
-        assert_eq!(format_time(Duration::from_secs(5)), "0:05");
-        assert_eq!(format_time(Duration::from_secs(205)), "3:25");
-        assert_eq!(format_time(Duration::from_secs(3_725)), "1:02:05");
     }
 }

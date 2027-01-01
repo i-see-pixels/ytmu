@@ -3,18 +3,21 @@ use std::{
     path::PathBuf,
     process::Command,
     sync::{Mutex, PoisonError},
+    time::Duration,
 };
 
 use async_channel::Receiver;
 use async_trait::async_trait;
-use ytmu_core::{AudioSource, CatalogError, MusicCatalog, TrackId};
+use serde::{Deserialize, de::DeserializeOwned};
+use ytmu_core::{AudioSource, CatalogError, MusicCatalog, Track, TrackId};
 
 use crate::helper::{Failure, FailureKind, Helper, Outcome, Request};
 
 /// Built into the program, so there is no extra file to find at run time.
 const HELPER_SCRIPT: &str = include_str!("helper.py");
 
-/// A [`MusicCatalog`] that asks yt-dlp, running in a Python process.
+/// A [`MusicCatalog`] that searches with ytmusicapi and finds audio with yt-dlp,
+/// both running in one Python process.
 pub struct YtDlpCatalog {
     python: PathBuf,
     script: &'static str,
@@ -22,7 +25,8 @@ pub struct YtDlpCatalog {
 }
 
 impl YtDlpCatalog {
-    /// Starts the helper. `python` must be able to import `yt_dlp`.
+    /// Starts the helper. `python` must have the packages in
+    /// `requirements.txt`.
     ///
     /// This returns before yt-dlp is loaded, so problems with yt-dlp itself
     /// are reported by the first request.
@@ -64,18 +68,68 @@ impl YtDlpCatalog {
             CatalogError::Internal(format!("the yt-dlp helper stopped: {error}"))
         })
     }
+
+    async fn request<T: DeserializeOwned>(&self, request: Request<'_>) -> Result<T, CatalogError> {
+        let outcome = self.send(request)?;
+
+        match outcome.recv().await {
+            Ok(Outcome::Ok(value)) => serde_json::from_value(value).map_err(|error| {
+                CatalogError::Internal(format!("unexpected reply from the helper: {error}"))
+            }),
+            Ok(Outcome::Error(failure)) => Err(failure.into()),
+            Err(_closed) => Err(CatalogError::Internal("the yt-dlp helper stopped".into())),
+        }
+    }
 }
 
 #[async_trait]
 impl MusicCatalog for YtDlpCatalog {
-    async fn resolve(&self, id: &TrackId) -> Result<AudioSource, CatalogError> {
-        let outcome = self.send(Request::Resolve { track: id.as_str() })?;
+    async fn search(&self, query: &str) -> Result<Vec<Track>, CatalogError> {
+        let songs: Vec<Song> = self.request(Request::Search { query }).await?;
+        Ok(songs.into_iter().map(Track::from).collect())
+    }
 
-        match outcome.recv().await {
-            Ok(Outcome::Ok(stream)) => Ok(AudioSource::new(stream.url)),
-            Ok(Outcome::Error(failure)) => Err(failure.into()),
-            Err(_closed) => Err(CatalogError::Internal("the yt-dlp helper stopped".into())),
+    async fn resolve(&self, id: &TrackId) -> Result<AudioSource, CatalogError> {
+        let request = Request::Resolve { track: id.as_str() };
+        let stream: Stream = self.request(request).await?;
+        Ok(AudioSource::new(stream.url))
+    }
+}
+
+#[derive(Deserialize)]
+struct Stream {
+    url: String,
+}
+
+#[derive(Deserialize)]
+struct Song {
+    id: String,
+    title: String,
+    artists: Vec<String>,
+    album: Option<String>,
+    duration: Option<u64>,
+    artwork_url: Option<String>,
+}
+
+impl From<Song> for Track {
+    fn from(song: Song) -> Self {
+        Self {
+            id: TrackId::new(song.id),
+            title: song.title,
+            artist: join_names(&song.artists),
+            album: song.album,
+            duration: song.duration.map(Duration::from_secs),
+            artwork_url: song.artwork_url,
         }
+    }
+}
+
+/// Joins names the way YouTube Music does: "A, B & C".
+fn join_names(names: &[String]) -> String {
+    match names {
+        [] => String::new(),
+        [name] => name.clone(),
+        [first @ .., last] => format!("{} & {last}", first.join(", ")),
     }
 }
 
@@ -121,8 +175,22 @@ for line in sys.stdin:
         print(json.dumps({"id": r["id"], "ok": {"url": "fine"}}), flush=True)
 "#;
 
+    const FINDS_A_SONG: &str = r#"
+import json, sys
+for line in sys.stdin:
+    r = json.loads(line)
+    song = {"id": "abc", "title": r["query"], "artists": ["A", "B", "C"],
+            "album": None, "duration": 205, "artwork_url": "https://art"}
+    print(json.dumps({"id": r["id"], "ok": [song]}), flush=True)
+"#;
+
     fn catalog(script: &'static str) -> YtDlpCatalog {
         YtDlpCatalog::with_script("python3", script).expect("python3 should start")
+    }
+
+    fn real_catalog() -> YtDlpCatalog {
+        let python = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.venv/bin/python");
+        YtDlpCatalog::new(python).unwrap()
     }
 
     fn resolve(catalog: &YtDlpCatalog, id: &str) -> Result<AudioSource, CatalogError> {
@@ -169,10 +237,49 @@ for line in sys.stdin:
     }
 
     #[test]
+    fn search_results_become_tracks() {
+        let catalog = catalog(FINDS_A_SONG);
+
+        let tracks = block_on(catalog.search("carefree")).unwrap();
+
+        assert_eq!(
+            tracks,
+            [Track {
+                id: TrackId::new("abc"),
+                title: "carefree".into(),
+                artist: "A, B & C".into(),
+                album: None,
+                duration: Some(Duration::from_secs(205)),
+                artwork_url: Some("https://art".into()),
+            }]
+        );
+    }
+
+    #[test]
+    fn a_reply_of_the_wrong_shape_is_an_error() {
+        let result = resolve(&catalog(FINDS_A_SONG), "a song list, not a stream");
+
+        assert!(matches!(result, Err(CatalogError::Internal(_))));
+    }
+
+    #[test]
     fn reports_missing_python() {
         let result = YtDlpCatalog::new("/does/not/exist/python");
 
         assert!(matches!(result, Err(CatalogError::Setup(_))));
+    }
+
+    #[test]
+    #[ignore = "needs the internet and the project's .venv"]
+    fn real_search_finds_songs_with_details() {
+        let catalog = real_catalog();
+
+        let tracks = block_on(catalog.search("daft punk get lucky")).unwrap();
+
+        let first = tracks.first().expect("at least one song");
+        assert!(first.title.contains("Get Lucky"), "{first:?}");
+        assert!(first.artist.contains("Daft Punk"), "{first:?}");
+        assert!(first.duration.is_some() && first.artwork_url.is_some());
     }
 
     /// Uses the real helper and the real site:
@@ -180,8 +287,7 @@ for line in sys.stdin:
     #[test]
     #[ignore = "needs the internet and the project's .venv"]
     fn real_helper_finds_audio_and_reports_bad_tracks() {
-        let python = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.venv/bin/python");
-        let catalog = YtDlpCatalog::new(python).unwrap();
+        let catalog = real_catalog();
         let (good, bad) = (TrackId::new("sMcWOaJFuw0"), TrackId::new("aaaaaaaaaaa"));
 
         let (found, missing) = block_on(zip(catalog.resolve(&good), catalog.resolve(&bad)));

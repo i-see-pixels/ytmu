@@ -16,9 +16,10 @@ use ytmu_core::{
     Volume,
 };
 
-use crate::PlayerModel;
+use crate::{PlayerModel, SearchModel};
 
 type LookupResult = Result<AudioSource, CatalogError>;
+type SearchResult = Result<Vec<Track>, CatalogError>;
 type Channel<T> = (Sender<T>, Receiver<T>);
 
 #[derive(Debug, Clone, PartialEq)]
@@ -45,7 +46,12 @@ impl Fakes {
         }
     }
 
-    pub fn model(&self, cx: &mut TestAppContext) -> Entity<PlayerModel> {
+    pub fn search_model(&self, cx: &mut TestAppContext) -> Entity<SearchModel> {
+        let catalog = self.catalog.clone();
+        cx.new(|_| SearchModel::new(catalog))
+    }
+
+    pub fn player_model(&self, cx: &mut TestAppContext) -> Entity<PlayerModel> {
         let player = Box::new(FakePlayer(Rc::clone(&self.commands)));
         let (catalog, events) = (self.catalog.clone(), self.events.1.clone());
         cx.new(|cx| PlayerModel::new(catalog, player, events, cx))
@@ -53,8 +59,14 @@ impl Fakes {
 
     /// Lookups wait until this is called for their track.
     pub fn finish_lookup(&self, id: &str, result: LookupResult) {
-        let (sender, _) = self.catalog.lookup(id);
+        let (sender, _) = channel(&self.catalog.lookups, id);
         sender.try_send(result).expect("lookup channel is open");
+    }
+
+    /// Searches wait until this is called for their query.
+    pub fn finish_search(&self, query: &str, result: SearchResult) {
+        let (sender, _) = channel(&self.catalog.searches, query);
+        sender.try_send(result).expect("search channel is open");
     }
 
     pub fn send(&self, event: PlayerEvent) {
@@ -83,26 +95,38 @@ pub fn track(id: &str) -> Track {
         id: TrackId::new(id),
         title: format!("Title of {id}"),
         artist: "Someone".into(),
+        album: None,
+        duration: None,
+        artwork_url: None,
     }
 }
 
-#[derive(Default)]
-struct FakeCatalog(Mutex<HashMap<String, Channel<LookupResult>>>);
+type Channels<T> = Mutex<HashMap<String, Channel<T>>>;
 
-impl FakeCatalog {
-    fn lookup(&self, id: &str) -> Channel<LookupResult> {
-        let mut lookups = self.0.lock().unwrap();
-        lookups
-            .entry(id.into())
-            .or_insert_with(async_channel::unbounded)
-            .clone()
-    }
+#[derive(Default)]
+struct FakeCatalog {
+    lookups: Channels<LookupResult>,
+    searches: Channels<SearchResult>,
+}
+
+/// The channel for a key, created by whichever side asks for it first.
+fn channel<T>(channels: &Channels<T>, key: &str) -> Channel<T> {
+    let mut channels = channels.lock().unwrap();
+    channels
+        .entry(key.into())
+        .or_insert_with(async_channel::unbounded)
+        .clone()
 }
 
 #[async_trait]
 impl MusicCatalog for FakeCatalog {
+    async fn search(&self, query: &str) -> SearchResult {
+        let (_, result) = channel(&self.searches, query);
+        result.recv().await.expect("search channel is open")
+    }
+
     async fn resolve(&self, id: &TrackId) -> LookupResult {
-        let (_, result) = self.lookup(id.as_str());
+        let (_, result) = channel(&self.lookups, id.as_str());
         result.recv().await.expect("lookup channel is open")
     }
 }

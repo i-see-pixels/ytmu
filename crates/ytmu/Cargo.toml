@@ -5,7 +5,10 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
+anyhow.workspace = true
+blocking.workspace = true
 gpui-kit.workspace = true
+ureq.workspace = true
 ytmu-player.workspace = true
 ytmu-ui.workspace = true
 ytmu-youtube.workspace = true

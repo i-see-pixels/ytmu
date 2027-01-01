@@ -1,16 +1,16 @@
 //! Starts ytmu: creates the parts of the app, connects them, and opens the
 //! window. This is the only place that knows which catalog and player are used.
 
+mod http;
+
 use std::{env, error::Error, path::PathBuf, process::ExitCode, sync::Arc};
 
-use gpui_kit::{
-    App, AppContext, Bounds, TitlebarOptions, WindowBounds, WindowOptions,
-    component::{Theme, ThemeMode},
-    px, size,
-};
+use gpui_kit::{App, AppContext, Bounds, TitlebarOptions, WindowBounds, WindowOptions, px, size};
 use ytmu_player::MpvPlayer;
-use ytmu_ui::{AppView, PlayerModel};
+use ytmu_ui::{AppView, PlayerModel, SearchModel};
 use ytmu_youtube::YtDlpCatalog;
+
+use crate::http::ImageClient;
 
 fn main() -> ExitCode {
     match run() {
@@ -27,14 +27,15 @@ fn run() -> Result<(), Box<dyn Error>> {
     let (player, events) = MpvPlayer::new()?;
 
     gpui_kit::application()
-        .with_assets(gpui_kit::assets::AllAssets)
+        .with_assets(ytmu_ui::Assets)
+        .with_http_client(Arc::new(ImageClient::new()))
         .run(move |cx: &mut App| {
-            gpui_kit::init(cx);
-            Theme::change(ThemeMode::Dark, None, cx);
+            ytmu_ui::init(cx);
 
+            let search = cx.new(|_| SearchModel::new(catalog.clone()));
             let player = cx.new(|cx| PlayerModel::new(catalog, Box::new(player), events, cx));
             let window = gpui_kit::open_window(window_options(cx), cx, |window, cx| {
-                cx.new(|cx| AppView::new(player, window, cx))
+                cx.new(|cx| AppView::new(search, player, window, cx))
             });
 
             // Opening a window is asynchronous, so wait for the result in a task.
@@ -56,11 +57,11 @@ fn python() -> PathBuf {
 }
 
 fn window_options(cx: &App) -> WindowOptions {
-    let bounds = Bounds::centered(None, size(px(960.), px(640.)), cx);
+    let bounds = Bounds::centered(None, size(px(1200.), px(760.)), cx);
 
     WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
-        window_min_size: Some(size(px(720.), px(400.))),
+        window_min_size: Some(size(px(800.), px(480.))),
         titlebar: Some(TitlebarOptions {
             title: Some("ytmu".into()),
             ..Default::default()

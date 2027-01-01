@@ -1,9 +1,14 @@
+use std::time::Duration;
+
 /// A piece of music, as shown to the user.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Track {
     pub id: TrackId,
     pub title: String,
     pub artist: String,
+    pub album: Option<String>,
+    pub duration: Option<Duration>,
+    pub artwork_url: Option<String>,
 }
 
 /// Identifies a track within its catalog.

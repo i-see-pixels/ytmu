@@ -153,7 +153,7 @@ mod tests {
     #[gpui_kit::test]
     fn plays_a_track_once_it_is_found(cx: &mut TestAppContext) {
         let fakes = Fakes::new();
-        let model = fakes.model(cx);
+        let model = fakes.player_model(cx);
 
         model.update(cx, |model, cx| model.play(track("a"), cx));
         model.read_with(cx, |model, _| {
@@ -174,7 +174,7 @@ mod tests {
     #[gpui_kit::test]
     fn the_latest_choice_wins_when_lookups_finish_out_of_order(cx: &mut TestAppContext) {
         let fakes = Fakes::new();
-        let model = fakes.model(cx);
+        let model = fakes.player_model(cx);
 
         model.update(cx, |model, cx| model.play(track("slow"), cx));
         cx.run_until_parked();
@@ -191,7 +191,7 @@ mod tests {
     #[gpui_kit::test]
     fn a_failed_lookup_is_shown_and_can_be_retried(cx: &mut TestAppContext) {
         let fakes = Fakes::new();
-        let model = fakes.model(cx);
+        let model = fakes.player_model(cx);
         model.update(cx, |model, cx| model.play(track("a"), cx));
 
         fakes.finish_lookup("a", Err(CatalogError::Connection("offline".into())));

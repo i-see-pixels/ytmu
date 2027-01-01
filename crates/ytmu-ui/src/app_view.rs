@@ -1,25 +1,142 @@
 use gpui_kit::{
-    AppContext, Context, Entity, IntoElement, Render, TestSupportExt, Window,
-    component::{ActiveTheme, button::Button},
+    AppContext, Context, Entity, IntoElement, Render, Subscription, TestSupportExt, Window,
+    assets::IconName,
+    component::{
+        Icon, Sizable, StyledExt,
+        input::{Input, InputEvent, InputState},
+    },
     div,
     prelude::*,
+    px,
 };
-use ytmu_core::{Track, TrackId};
 
-use crate::{PlayerBar, PlayerModel};
+use crate::{PlayerBar, PlayerModel, SearchModel, SearchResults, theme};
 
-/// The root view: fills the window and holds every other view.
+/// The root view: fills the window and arranges every other view.
 pub struct AppView {
-    player: Entity<PlayerModel>,
+    search: Entity<SearchModel>,
+    search_input: Entity<InputState>,
+    search_results: Entity<SearchResults>,
     player_bar: Entity<PlayerBar>,
+    _search_input_events: Subscription,
 }
 
 impl AppView {
-    pub fn new(player: Entity<PlayerModel>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        search: Entity<SearchModel>,
+        player: Entity<PlayerModel>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let search_input = cx.new(|cx| InputState::new(window, cx).placeholder("Search songs"));
+        search_input.update(cx, |input, cx| input.focus(window, cx));
+        let search_input_events = cx.subscribe(&search_input, Self::on_search_input);
+
         Self {
-            player_bar: cx.new(|cx| PlayerBar::new(player.clone(), window, cx)),
-            player,
+            search_results: cx.new(|cx| SearchResults::new(search.clone(), player.clone(), cx)),
+            player_bar: cx.new(|cx| PlayerBar::new(player, window, cx)),
+            search,
+            search_input,
+            _search_input_events: search_input_events,
         }
+    }
+
+    fn on_search_input(
+        &mut self,
+        input: Entity<InputState>,
+        event: &InputEvent,
+        cx: &mut Context<Self>,
+    ) {
+        if let InputEvent::PressEnter { .. } = event {
+            let query = input.read(cx).value();
+            self.search
+                .update(cx, |search, cx| search.search(&query, cx));
+        }
+    }
+
+    fn sidebar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let logo = div()
+            .h(theme::TOP_BAR_HEIGHT)
+            .px_6()
+            .flex()
+            .items_center()
+            .gap_2()
+            .text_size(px(22.))
+            .font_bold()
+            .child(
+                Icon::new(IconName::AudioLines)
+                    .size(px(26.))
+                    .text_color(theme::brand()),
+            )
+            .child("ytmu");
+
+        let search = div()
+            .id("sidebar-search")
+            .h(px(48.))
+            .mx_2()
+            .px_4()
+            .flex()
+            .items_center()
+            .gap_5()
+            .rounded(theme::RADIUS)
+            .bg(theme::highlight())
+            .text_size(theme::NAVIGATION_TEXT)
+            .font_medium()
+            .cursor_pointer()
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.search_input
+                    .update(cx, |input, cx| input.focus(window, cx));
+            }))
+            .child(Icon::new(IconName::Search).size(px(24.)))
+            .child("Search");
+
+        div()
+            .w(theme::SIDEBAR_WIDTH)
+            .h_full()
+            .flex_none()
+            .border_r_1()
+            .border_color(theme::outline())
+            .child(logo)
+            .child(search)
+    }
+
+    fn top_bar(&self) -> impl IntoElement {
+        div()
+            .h(theme::TOP_BAR_HEIGHT)
+            .flex_none()
+            .px_4()
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(
+                div().w_full().max_w(theme::CONTENT_MAX_WIDTH).child(
+                    div()
+                        .w_full()
+                        .max_w(theme::SEARCH_BOX_WIDTH)
+                        .h(px(42.))
+                        .flex()
+                        .items_center()
+                        .rounded(theme::RADIUS)
+                        .border_1()
+                        .border_color(theme::outline())
+                        .bg(theme::outline())
+                        .text_size(theme::NAVIGATION_TEXT)
+                        .child(
+                            Input::new(&self.search_input)
+                                .id("search-input")
+                                .aria_label("Search songs")
+                                .large()
+                                .appearance(false)
+                                .cleanable(true)
+                                .prefix(
+                                    Icon::new(IconName::Search)
+                                        .size(px(20.))
+                                        .mr_2()
+                                        .text_color(theme::muted_text()),
+                                ),
+                        ),
+                ),
+            )
     }
 }
 
@@ -31,63 +148,124 @@ impl Render for AppView {
             .size_full()
             .flex()
             .flex_col()
-            .bg(cx.theme().background)
-            .text_color(cx.theme().foreground)
+            .bg(theme::background())
+            .font_family(theme::FONT)
+            .text_size(theme::BODY_TEXT)
+            .line_height(px(20.))
+            .text_color(theme::text())
             .child(
                 div()
                     .flex_1()
+                    .min_h_0()
                     .flex()
-                    .flex_col()
-                    .items_center()
-                    .justify_center()
-                    .gap_4()
-                    .child(div().text_3xl().child("ytmu"))
-                    // Temporary, until search exists (step 5).
+                    .child(self.sidebar(cx))
                     .child(
-                        Button::new("play-sample")
-                            .label("Play “Carefree”")
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.player
-                                    .update(cx, |player, cx| player.play(sample_track(), cx));
-                            })),
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .child(self.top_bar())
+                            .child(div().flex_1().min_h_0().child(self.search_results.clone())),
                     ),
             )
             .child(self.player_bar.clone())
     }
 }
 
-fn sample_track() -> Track {
-    Track {
-        id: TrackId::new("sMcWOaJFuw0"),
-        title: "Carefree".into(),
-        artist: "Kevin MacLeod".into(),
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use gpui_kit::{TestAppContext, test::TestWindowExt};
-    use ytmu_core::PlaybackState;
+    use gpui_kit::{TestAppContext, VisualTestContext, component::Root, test::TestWindowExt};
+    use ytmu_core::{AudioSource, PlaybackState, PlayerEvent};
 
-    use super::AppView;
-    use crate::fakes::Fakes;
+    use super::*;
+    use crate::fakes::{Command, Fakes, track};
 
-    #[gpui_kit::test]
-    fn fills_the_window_and_plays_the_sample(cx: &mut TestAppContext) {
-        cx.update(gpui_kit::init);
-        let player = Fakes::new().model(cx);
-        let (_view, cx) = cx.add_window_view(|window, cx| AppView::new(player.clone(), window, cx));
+    /// The whole app in a window, showing results "a" and "b".
+    fn app_with_results<'a>(
+        fakes: &Fakes,
+        cx: &'a mut TestAppContext,
+    ) -> (Entity<PlayerModel>, &'a mut VisualTestContext) {
+        cx.update(theme::init);
+        let (search, player) = (fakes.search_model(cx), fakes.player_model(cx));
+        let (_root, cx) = cx.add_window_view(|window, cx| {
+            let app = cx.new(|cx| AppView::new(search, player.clone(), window, cx));
+            // As `gpui_kit::open_window` does. It makes Tab move the focus.
+            Root::new(app, window, cx)
+        });
 
         cx.update(|window, cx| {
             window.render_frame(cx);
+            window.input("some song", cx); // the search box starts focused
+            window.press("enter", cx);
+        });
+        fakes.finish_search("some song", Ok(vec![track("a"), track("b")]));
+        cx.run_until_parked();
+        cx.update(|window, cx| window.render_frame(cx));
+        (player, cx)
+    }
+
+    #[gpui_kit::test]
+    fn fills_the_window(cx: &mut TestAppContext) {
+        let fakes = Fakes::new();
+        let (_player, cx) = app_with_results(&fakes, cx);
+
+        cx.update(|window, _| {
             let view = window.find("app-view");
             assert_eq!(view.bounds().size, window.viewport_size());
+        });
+    }
 
-            window.click("play-sample", cx);
+    #[gpui_kit::test]
+    fn searching_and_clicking_a_result_plays_it(cx: &mut TestAppContext) {
+        let fakes = Fakes::new();
+        let (player, cx) = app_with_results(&fakes, cx);
+
+        cx.update(|window, cx| window.click(("track", 1_usize), cx));
+
+        player.read_with(cx, |player, _| {
+            assert_eq!(player.playback().track(), Some(&track("b")));
+            assert_eq!(player.playback().state(), &PlaybackState::Resolving);
+        });
+    }
+
+    #[gpui_kit::test]
+    fn a_result_can_be_chosen_with_the_keyboard(cx: &mut TestAppContext) {
+        let fakes = Fakes::new();
+        let (player, cx) = app_with_results(&fakes, cx);
+
+        // The first Tab can land on the search box's clear button.
+        cx.update(|window, cx| {
+            for _ in 0..3 {
+                window.press("tab", cx);
+                window.press("enter", cx);
+                window.render_frame(cx);
+                if player.read(cx).playback().track().is_some() {
+                    break;
+                }
+            }
         });
 
         player.read_with(cx, |player, _| {
-            assert_eq!(player.playback().state(), &PlaybackState::Resolving);
+            assert_eq!(player.playback().track(), Some(&track("a")));
         });
+    }
+
+    #[gpui_kit::test]
+    fn clicking_the_current_track_pauses_it(cx: &mut TestAppContext) {
+        let fakes = Fakes::new();
+        let (_player, cx) = app_with_results(&fakes, cx);
+        cx.update(|window, cx| window.click(("track", 0_usize), cx));
+        fakes.finish_lookup("a", Ok(AudioSource::new("a")));
+        cx.run_until_parked();
+        fakes.send(PlayerEvent::Started { duration: None });
+        cx.run_until_parked();
+
+        cx.update(|window, cx| {
+            window.render_frame(cx);
+            window.click(("track", 0_usize), cx);
+        });
+
+        assert_eq!(fakes.last_command(), Command::SetPaused(true));
     }
 }

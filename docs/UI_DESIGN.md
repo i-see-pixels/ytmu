@@ -1,0 +1,99 @@
+# ytmu: visual design
+
+ytmu should look and feel close to YouTube Music's dark desktop site. This file is the reference for that. `crates/ytmu-ui/src/theme.rs` holds the same values in code; change both together, and don't write colours or sizes directly in views.
+
+**Source:** measured on music.youtube.com on 2027-01-02, signed out, in a window about 1236 px wide. Values marked † are our own choice, because they couldn't be measured or we differ on purpose.
+
+## Where we differ on purpose
+
+- **No YouTube branding.** ytmu uses its own name and mark, never YouTube's logo or wordmark.
+- **No YouTube Sans.** That font is not ours to ship. Large headings use Roboto Bold.
+- **No controls that do nothing.** Explore, Library, sign-in, cast and filter chips appear only once they work.
+- **No video or ads.**
+
+## Colour
+
+White text on near-black. Layers are made by adding translucent white, not with new greys. Red is used for progress and our mark, and nothing else.
+
+| Role | Value | Used for |
+|---|---|---|
+| Background | `#030303` | Window, sidebar, content |
+| Player bar | `#212121` | Bottom bar, menus |
+| Text | `#ffffff` | Titles, icons |
+| Secondary text | white 70% | Artist, album, length |
+| Muted text | `#aaaaaa` | Playback time, spinner |
+| Placeholder | white 50% | Empty search box |
+| Hover, selected | white 10% | Rows, sidebar items, chips |
+| Search box | white 15% | Fill and border |
+| Divider | white 10% | Between rows |
+| Sidebar divider | white 15% | Right edge of the sidebar |
+| Progress | `#ff0000` | Played part of the track |
+| Progress track | red 20%† | Rest of the track. White 10% on their site; `gpui-kit`'s slider derives it from the fill |
+| Error | `#ff4e45` | Error text |
+| Artwork overlay | black 60% | Behind icons on artwork |
+
+## Type
+
+Roboto, included with the app (Apache 2.0).
+
+| Style | Size / line height | Weight | Used for |
+|---|---|---|---|
+| Display | 24 / 29 | Bold | Page headings (28 px on their home page) |
+| Navigation | 16 / 24 | Regular, Medium when selected | Sidebar items, search text |
+| Title | 14 / 17 | Medium | Track titles |
+| Body | 14 / 17 | Regular | Artist, album, chips |
+| Caption | 12 / 14 | Regular | Playback time |
+
+Text stays on one line and ends with "…" when it doesn't fit.
+
+## Layout
+
+```
+┌────────────┬──────────────────────────────────────────┐
+│ mark       │  [ search box ]                          │ 64
+│            ├──────────────────────────────────────────┤
+│ sidebar    │  Songs                                   │
+│            │  ▣ Title                                 │
+│ 240        │    Artist • Album • 3:25                 │ scrolls
+┝━━━━━━━━━━━━┷━━━━━━━━━━━━━━━━━━━━━ progress ━━━━━━━━━━━┤
+│ ▶ 1:44 / 3:25      ▣ Title / Artist       volume      │ 72
+└───────────────────────────────────────────────────────┘
+```
+
+| Element | Size |
+|---|---|
+| Sidebar width | 240 |
+| Top bar height | 64 |
+| Player bar height | 72 |
+| Content width | at most 860, centred |
+| Corner radius | 8 (search box†, sidebar items, chips), 4 (artwork) |
+
+## Components
+
+**Sidebar item:** 48 high, 8 from the sidebar's edges, 16 inner padding. 24 px icon, then the label 20 px after it.
+
+**Search box:** 480 × 42. Search icon, text, and a clear button once there is text. Searches on Enter.
+
+**Track row:** 80 high with a divider below. 56 px artwork, 16 px gap, then title over "Artist • Album • Length". The whole row is clickable†: hovering lightens it and shows a play icon over the artwork. The current track keeps an icon over its artwork, and clicking it pauses or resumes. Rows can also be reached with Tab and chosen with Enter.
+
+**Player bar:** the progress line runs along its top edge, across the whole window. Left: play button (40 px icon area), then "position / length". Centre: 40 px† artwork, title over "Artist • Album". Right: volume.
+
+**Spinner:** an arc that turns while it grows from 10° to 280° and shrinks back. Growing and shrinking take 667 ms each, eased with `cubic-bezier(0.4, 0, 0.2, 1)`, and move the arc on by 135°. The whole spinner also turns steadily, once every 1568 ms. Drawn in `spinner.rs`.
+
+| Where | Size | Line |
+|---|---|---|
+| Player bar, in place of the play icon | 16 | 3 |
+| Track row, over the artwork | 24 | 2 |
+| Page | 28 | 3 |
+
+**Messages:** empty, loading and error states are centred in the content area in secondary text. Errors use the error colour.
+
+## Not built yet
+
+Measured now for later steps:
+
+- **Chips:** 32 high, radius 8, white 10%, 12 inner padding. Selected: white with `#030303` text.
+- **Previous and next buttons:** 36 px with a 24 px icon, 12 px either side of the play button.
+- **Album cards:** square artwork, title 16 px below it, then a secondary line.
+- **Pill buttons:** 36 high, fully rounded. Primary is white with `#030303` text; secondary has a white 20–30% outline.
+- **Queue panel ("Up next"):** opens over the content, with smaller rows (32 px artwork) and the length on the right.

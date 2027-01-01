@@ -1,7 +1,10 @@
-"""Answers ytmu's requests using yt-dlp. Started and owned by ytmu-youtube.
+"""Answers ytmu's requests using ytmusicapi and yt-dlp. Started and owned by ytmu-youtube.
 
 Reads one JSON request per line from stdin and writes one JSON reply per line to
 stdout. Replies carry the id of their request and may come in any order:
+
+    {"id": 0, "method": "search", "query": "carefree"}
+    {"id": 0, "ok": [{"id": "sMcWOaJFuw0", "title": "Carefree", ...}]}
 
     {"id": 1, "method": "resolve", "track": "sMcWOaJFuw0"}
     {"id": 1, "ok": {"url": "https://..."}}
@@ -16,7 +19,11 @@ import sys
 import threading
 from concurrent.futures import ThreadPoolExecutor
 
-WORKERS = 2
+# Searches get their own workers, so they never wait behind slow lookups.
+RESOLVE_WORKERS = 2
+# Two, so that a stalled search doesn't hold up the next one.
+SEARCH_WORKERS = 2
+SEARCH_LIMIT = 20
 
 # Keep the real stdout for replies, and send everything else that gets printed,
 # including by child processes, to stderr.
@@ -69,6 +76,33 @@ def create_downloader():
     )
 
 
+def music():
+    if not hasattr(worker, "music"):
+        try:
+            from ytmusicapi import YTMusic
+        except ImportError as error:
+            raise SetupError("ytmusicapi is not installed for this Python") from error
+        worker.music = YTMusic()
+    return worker.music
+
+
+def search(request):
+    songs = music().search(request["query"], filter="songs", limit=SEARCH_LIMIT)
+    return [
+        {
+            "id": song["videoId"],
+            "title": song["title"],
+            "artists": [artist["name"] for artist in song.get("artists") or []],
+            "album": (song.get("album") or {}).get("name"),
+            "duration": song.get("duration_seconds"),
+            # The last one is the largest.
+            "artwork_url": song["thumbnails"][-1]["url"] if song.get("thumbnails") else None,
+        }
+        for song in songs
+        if song.get("videoId") and song.get("isAvailable", True)
+    ]
+
+
 def downloader():
     """Each worker keeps its own yt-dlp, which isn't safe to share."""
     if not hasattr(worker, "downloader"):
@@ -80,9 +114,6 @@ def resolve(request):
     url = "https://www.youtube.com/watch?v=" + request["track"]
     info = downloader().extract_info(url, download=False)
     return {"url": info["url"]}
-
-
-METHODS = {"resolve": resolve}
 
 
 def causes(error):
@@ -104,11 +135,12 @@ def describe(error):
     if isinstance(error, SetupError):
         return {"kind": "setup", "message": str(error)}
 
+    from requests.exceptions import ConnectionError, Timeout
     from yt_dlp.networking.exceptions import TransportError
     from yt_dlp.utils import ExtractorError, YoutubeDLError
 
     chain = list(causes(error))
-    if any(isinstance(e, TransportError) for e in chain):
+    if any(isinstance(e, (TransportError, ConnectionError, Timeout)) for e in chain):
         # The root cause is the clearest, such as "Connection refused".
         return {"kind": "connection", "message": str(chain[-1])}
     for e in chain:
@@ -118,9 +150,9 @@ def describe(error):
     return {"kind": kind, "message": str(error)}
 
 
-def handle(request):
+def handle(method, request):
     try:
-        reply(request["id"], ok=METHODS[request["method"]](request))
+        reply(request["id"], ok=method(request))
     except Exception as error:
         reply(request["id"], error=describe(error))
 
@@ -130,11 +162,17 @@ def main():
     # exits, stdin closes and the loop below ends.
     signal.signal(signal.SIGINT, signal.SIG_IGN)
 
-    with ThreadPoolExecutor(WORKERS) as pool:
-        for line in sys.stdin:
-            pool.submit(handle, json.loads(line))
-        # ytmu has gone, so nobody is waiting for lookups still in progress.
-        os._exit(0)
+    methods = {
+        "search": (search, ThreadPoolExecutor(SEARCH_WORKERS)),
+        "resolve": (resolve, ThreadPoolExecutor(RESOLVE_WORKERS)),
+    }
+    for line in sys.stdin:
+        request = json.loads(line)
+        method, pool = methods[request["method"]]
+        pool.submit(handle, method, request)
+
+    # ytmu has gone, so nobody is waiting for lookups still in progress.
+    os._exit(0)
 
 
 main()

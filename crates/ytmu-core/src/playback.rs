@@ -133,6 +133,9 @@ mod tests {
             id: TrackId::new(title),
             title: title.into(),
             artist: "Someone".into(),
+            album: None,
+            duration: None,
+            artwork_url: None,
         }
     }
 

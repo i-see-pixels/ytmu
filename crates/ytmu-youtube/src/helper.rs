@@ -14,19 +14,16 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Serialize)]
 #[serde(tag = "method", rename_all = "snake_case")]
 pub(crate) enum Request<'a> {
+    Search { query: &'a str },
     Resolve { track: &'a str },
 }
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum Outcome {
-    Ok(Stream),
+    /// Its shape depends on the request.
+    Ok(serde_json::Value),
     Error(Failure),
-}
-
-#[derive(Debug, Deserialize)]
-pub(crate) struct Stream {
-    pub url: String,
 }
 
 #[derive(Debug, Deserialize)]
