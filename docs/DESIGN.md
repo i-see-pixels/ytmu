@@ -1,6 +1,6 @@
 # ytmu: high-level design
 
-Status: agreed, 2027-01-01. Step 1 of the build order is done.
+Status: agreed, 2027-01-01. Steps 1 and 2 of the build order are done.
 
 ytmu is a native, audio-only YouTube music player: search, play, queue. The first version has no login, library sync or downloads.
 
@@ -25,7 +25,7 @@ About 3.5 s of each lookup is Deno solving YouTube's JavaScript from scratch. Th
 | Need | Choice | Reason |
 |---|---|---|
 | Search and streams | `yt-dlp` + Deno, in a long-running Python helper | Works today; follows YouTube's changes; can be updated without rebuilding ytmu |
-| Audio | libmpv via the `libmpv2` crate | Streaming, Opus and seeking proven here. The Rust binding is not yet tested |
+| Audio | libmpv via the `libmpv2` crate | Streaming, Opus and seeking proven here; the Rust binding plays local files |
 | UI | `gpui-kit` | Text input, sliders and virtual lists are ready-made; the player bar, track rows, queue and layout are hand-written. The first window uses only the GPUI part |
 
 ## Crates
@@ -90,7 +90,7 @@ trait MusicCatalog {            // implemented by ytmu-youtube
 }
 
 trait AudioPlayer {             // implemented by ytmu-player
-    fn load(&self, source: AudioSource) -> Result<(), PlayerError>;
+    fn load(&self, source: &AudioSource) -> Result<(), PlayerError>;
     fn set_paused(&self, paused: bool) -> Result<(), PlayerError>;
     fn seek(&self, to: Duration) -> Result<(), PlayerError>;
     fn set_volume(&self, volume: Volume) -> Result<(), PlayerError>;
@@ -177,7 +177,7 @@ Each adapter has its own error type and maps tool output to cases the UI can act
 Each step runs on its own.
 
 1. Workspace and one GPUI window. **Done.**
-2. `ytmu-core`, and libmpv playing a local file from Rust. Proves the binding.
+2. `ytmu-core`, and libmpv playing a local file from Rust. **Done.**
 3. `ytmu-youtube` with the helper; play one hardcoded track.
 4. Player bar: play/pause, seek, volume.
 5. Search and results.

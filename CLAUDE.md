@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 `ytmu` is a desktop music player for YouTube in Rust. It is **audio only: it never shows video**. It is built on [GPUI](https://gpui.rs) (Zed's GPU-accelerated UI framework). Targets are Linux, macOS and Windows. **Linux comes first**, but platform-specific code must stay isolated so the other two can be added later.
 
-**Status (2027-01-02):** step 1 of the build order in `docs/DESIGN.md` is done: the `ytmu` and `ytmu-ui` crates open one window. The other crates don't exist yet; add each one when its step needs it.
+**Status (2027-01-02):** steps 1 and 2 of the build order in `docs/DESIGN.md` are done: `ytmu` and `ytmu-ui` open one window, and `ytmu-core` and `ytmu-player` play audio through libmpv. The window and the player are not connected yet. Add each remaining crate when its step needs it.
 
 ## Working with the user
 
@@ -23,6 +23,7 @@ The first build takes about 6 minutes; after that, rebuilding our own crates tak
 
 ```bash
 cargo run                                       # run the app
+cargo run -p ytmu-player --example play -- <file>  # hear the player without the UI
 cargo check --workspace                         # fast type check
 cargo test --workspace                          # all tests
 cargo test -p <crate> <test_name>               # a single test
@@ -32,11 +33,11 @@ cargo fmt --all
 
 GPUI tracks the latest stable Rust and guarantees no MSRV; if it stops compiling after an upgrade, try `rustup update stable` first.
 
-Linux build packages (Ubuntu/Debian; the build works with these, though some may not be needed). Step 2 also needs `libmpv-dev`:
+Linux build packages (Ubuntu/Debian; the build works with these, though some may not be needed):
 
 ```bash
 sudo apt install build-essential pkg-config cmake clang libfontconfig-dev libwayland-dev \
-  libx11-xcb-dev libxkbcommon-x11-dev libssl-dev libvulkan1
+  libx11-xcb-dev libxkbcommon-x11-dev libssl-dev libvulkan1 libmpv-dev
 ```
 
 ## Architecture (agreed, partly built)

@@ -10,7 +10,14 @@ publish = false
 
 # Versions live here once; each crate opts in with `name.workspace = true`.
 [workspace.dependencies]
+ytmu-core = { path = "crates/ytmu-core" }
 ytmu-ui = { path = "crates/ytmu-ui" }
+
+async-channel = "2"
+# Without its default "render" feature, which is only for drawing video.
+libmpv2 = { version = "7.0.1", default-features = false }
+tempfile = "3"
+thiserror = "2"
 
 # Only the GPUI part for now. Add "component" and "assets" when we need
 # ready-made widgets.
