@@ -1,0 +1,23 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+default-members = ["crates/ytmu"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# Versions live here once; each crate opts in with `name.workspace = true`.
+[workspace.dependencies]
+ytmu-ui = { path = "crates/ytmu-ui" }
+
+# Only the GPUI part for now. Add "component" and "assets" when we need
+# ready-made widgets.
+gpui-kit = { version = "1.2.0", default-features = false, features = ["gpui-pre", "x11"] }
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+
+[workspace.lints.clippy]
+all = "warn"

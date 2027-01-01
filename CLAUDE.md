@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 `ytmu` is a desktop music player for YouTube in Rust. It is **audio only: it never shows video**. It is built on [GPUI](https://gpui.rs) (Zed's GPU-accelerated UI framework). Targets are Linux, macOS and Windows. **Linux comes first**, but platform-specific code must stay isolated so the other two can be added later.
 
-**Status (2027-01-01): no code exists yet.** The architecture is the proposed design, not a description of existing files. Update this file as the code lands, and remove this notice once the workspace is scaffolded.
+**Status (2027-01-02):** step 1 of the build order in `docs/DESIGN.md` is done: the `ytmu` and `ytmu-ui` crates open one window. The other crates don't exist yet; add each one when its step needs it.
 
 ## Working with the user
 
@@ -19,7 +19,7 @@ This is also a learning project: the user wants to understand how Rust applicati
 
 ## Commands
 
-These apply once the Cargo workspace exists.
+The first build takes about 6 minutes; after that, rebuilding our own crates takes seconds.
 
 ```bash
 cargo run                                       # run the app
@@ -32,28 +32,30 @@ cargo fmt --all
 
 GPUI tracks the latest stable Rust and guarantees no MSRV; if it stops compiling after an upgrade, try `rustup update stable` first.
 
-Linux build packages (Ubuntu/Debian; a starting subset of Zed's `script/linux`, not yet verified by a build here):
+Linux build packages (Ubuntu/Debian; the build works with these, though some may not be needed). Step 2 also needs `libmpv-dev`:
 
 ```bash
 sudo apt install build-essential pkg-config cmake clang libfontconfig-dev libwayland-dev \
   libx11-xcb-dev libxkbcommon-x11-dev libssl-dev libvulkan1
 ```
 
-## Architecture (proposed)
+## Architecture (agreed, partly built)
 
 Read `docs/DESIGN.md` before structural work: it has the crate layout, interfaces, playback flow, build order and the measurements behind them. In short: a Cargo workspace using ports and adapters, where `ytmu-ui`, `ytmu-youtube` (yt-dlp) and `ytmu-player` (libmpv) depend only on `ytmu-core`, and the `ytmu` binary wires them together.
 
-- Finding a stream takes 6-10 s, mostly CPU, so it always runs in the background and the next track is resolved ahead of time.
+- `yt-dlp` runs inside a long-running Python helper owned by `ytmu-youtube`, speaking JSON lines over stdin/stdout. Starting it per request nearly doubles lookup time.
+- Finding a stream still takes about 5 s, mostly CPU, so it always runs in the background. Only the top search result and the next queued track are looked up early.
 - yt-dlp needs Deno. Ubuntu's QuickJS works but takes over 40 s per lookup.
 - YouTube extraction breaks often. yt-dlp's formats stay inside `ytmu-youtube`; an `AudioSource` may pass to the player, but views never use it.
 
-The technology choices (yt-dlp + Deno, libmpv, `gpui-kit`) are proposed and not yet confirmed by the user; confirm before building on them.
+Agreed with the user: yt-dlp + Deno, libmpv (`libmpv2` crate), and `gpui-kit`. The first window uses only its GPUI re-export, for learning; the player bar, track rows, queue and layout are hand-written.
 
 ## GPUI notes
 
 Checked against the `gpui` 0.3.0 source. GPUI is pre-1.0 with breaking releases, and most online examples predate this version, so check the API in `~/.cargo/registry/src/*/gpui-*/` (including its `examples/`) rather than relying on memory.
 
-- The application is started with `gpui_platform::application()`, from the separate `gpui_platform` crate. With plain `gpui`, its `wayland` and `x11` features are not on by default, so enable both for Linux.
+- We depend only on `gpui-kit`, which re-exports GPUI: write `gpui_kit::...`, and start the app with `gpui_kit::application()`. Its `component` and `assets` features are off until we need ready-made widgets; turning on `component` also requires calling `gpui_kit::init(cx)`.
+- `open_window` returns a `Task`, not a `Result`. Dropping it early cancels the window.
 - State lives in `Entity<T>`; after changing it, call `cx.notify()` to trigger a re-render.
 - Never block the foreground thread: do network, subprocess and decoding work in background tasks. A `Task` is cancelled when dropped, so store it or detach it.
-- UI tests use `#[gpui::test]` with `TestAppContext`, and need `gpui`'s `test-support` feature in dev-dependencies.
+- UI tests use `#[gpui_kit::test]` with `TestAppContext`, and the `test-support` feature in dev-dependencies. Give an element an `.id(..)` and `.test_support()` so tests can `find` it; see `TESTING.md` in the `gpui-kit` crate source.

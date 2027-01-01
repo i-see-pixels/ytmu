@@ -1,33 +1,32 @@
 # ytmu: high-level design
 
-Status: proposed, 2027-01-01. No Rust code exists yet.
+Status: agreed, 2027-01-01. Step 1 of the build order is done.
 
 ytmu is a native, audio-only YouTube music player: search, play, queue. The first version has no login, library sync or downloads.
 
 ## What the prototype showed
 
-A throwaway Python script tested search → `yt-dlp` → libmpv on Ubuntu 26.04 (Wi-Fi at about 1 MB/s).
+Throwaway Python scripts tested search → `yt-dlp` → libmpv on Ubuntu 26.04 (Wi-Fi at about 1 MB/s).
 
-| Step | Time |
-|---|---|
-| Search, 5 results | 3.3-3.9 s |
-| Find a stream, QuickJS 2025-04-26 | 41-44 s |
-| Find a stream, Deno 2.9.10 | 9.3-9.8 s |
-| Find a stream, Deno, `yt-dlp` unpacked, manifests skipped | 6.5 s (one run) |
-| Audio starts once the URL is known | 0.4-1.1 s |
-| Seek | 0.4 s |
+| Step | New process per request | `yt-dlp` kept running |
+|---|---|---|
+| Search, 5 results | 3.3-3.9 s | 1.1 s |
+| Find a stream, Deno 2.9.10 | 9.3-9.8 s | 5.1-5.3 s (first one 6.5 s) |
+| Find a stream, QuickJS 2025-04-26 | 41-44 s | not tested |
 
-Most of the lookup is CPU time spent on YouTube's JavaScript, so a faster network won't remove it. Alternative YouTube clients (`android_vr`, `web_music`, `web_embedded`, `tv`) returned no playable audio.
+The "kept running" figures also include unpacking `yt-dlp` and skipping manifests it doesn't need. Once the URL is known, audio starts in 0.4-1.1 s, and seeking takes 0.4 s.
 
-**The design must hide a 6-10 second lookup.**
+About 3.5 s of each lookup is Deno solving YouTube's JavaScript from scratch. That is CPU time, so a faster network won't remove it. Alternative YouTube clients (`android_vr`, `web_music`, `web_embedded`, `tv`) returned no playable audio.
+
+**The design must hide a lookup of about 5 seconds.**
 
 ## Technology
 
 | Need | Choice | Reason |
 |---|---|---|
-| Search and streams | `yt-dlp` + Deno, as subprocesses | Works today; follows YouTube's changes; can be updated without rebuilding ytmu |
+| Search and streams | `yt-dlp` + Deno, in a long-running Python helper | Works today; follows YouTube's changes; can be updated without rebuilding ytmu |
 | Audio | libmpv via the `libmpv2` crate | Streaming, Opus and seeking proven here. The Rust binding is not yet tested |
-| UI | `gpui-kit` | Text input, sliders and virtual lists are ready-made; the first views are hand-written for learning |
+| UI | `gpui-kit` | Text input, sliders and virtual lists are ready-made; the player bar, track rows, queue and layout are hand-written. The first window uses only the GPUI part |
 
 ## Crates
 
@@ -48,13 +47,13 @@ flowchart TD
     youtube --> core
     player --> core
 
-    ytdlp(["yt-dlp + Deno"])
+    helper(["Python helper<br/>yt-dlp + Deno"])
     mpv(["libmpv"])
     yt(["YouTube"])
     speakers(["Speakers"])
 
-    youtube -. subprocess .-> ytdlp
-    ytdlp -. "search, stream URL" .-> yt
+    youtube -. "JSON lines over stdin/stdout" .-> helper
+    helper -. "search, stream URL" .-> yt
     player -. "C library" .-> mpv
     mpv -. "fetches audio" .-> yt
     mpv -.-> speakers
@@ -63,12 +62,22 @@ flowchart TD
 | Crate | Owns | Must not know about |
 |---|---|---|
 | `ytmu-core` | `Track`, `Queue`, playback state, the traits below | GPUI, yt-dlp, mpv |
-| `ytmu-youtube` | Running yt-dlp, parsing its JSON, caching streams | GPUI, mpv |
+| `ytmu-youtube` | The helper script and its process, parsing its replies, caching streams | GPUI, mpv |
 | `ytmu-player` | The mpv handle and its event thread | GPUI, YouTube |
 | `ytmu-ui` | Views and the `PlayerModel` entity | Which adapters are in use |
 | `ytmu` | Creating the adapters and opening the window | Everything else |
 
 The prefix avoids a clash with Rust's built-in `core` crate. Storage gets its own crate when there is something to store.
+
+## The yt-dlp helper
+
+A small Python script that ytmu starts once and keeps running, so `yt-dlp` is loaded only once. It contains no app logic.
+
+- **Protocol:** one JSON object per line. Each request has an ID that its reply repeats, so replies can arrive in any order. `yt-dlp`'s own logging goes to stderr so it can't corrupt replies.
+- **Workers:** two, each with its own `yt-dlp` instance. Early lookups may use only one, so a click never waits behind them. Running two at once is not yet measured.
+- **Lifetime:** it starts with the app, in the background, and exits when its stdin closes, so it can't outlive ytmu. If it crashes, pending requests fail and it is restarted on the next request.
+
+Rust code sees none of this: it sits behind `MusicCatalog`.
 
 ## Interfaces
 
@@ -104,7 +113,7 @@ sequenceDiagram
     View->>Model: play(track)
     Model->>View: Resolving, redraw at once
     Model->>Catalog: resolve(track id)
-    Note over Catalog: 6-10 s, or instant if cached
+    Note over Catalog: about 5 s, or instant if cached
     Catalog-->>Model: AudioSource
     alt a newer track was clicked meanwhile
         Model->>Model: ignore this result
@@ -146,37 +155,37 @@ Rules:
 
 1. **The UI thread never waits.** yt-dlp runs in background tasks; mpv events arrive on their own thread and reach the UI through a channel.
 2. **The latest click wins.** Each play request has an ID, and results for older requests are ignored.
-3. **Look ahead.** When a track starts, resolve the next one in the queue, so moving on is near-instant.
+3. **Look up early.** Resolve the top search result when results appear, and the next queued track when one starts. Never more than that: each lookup costs about 5 s of CPU.
 4. **Reuse streams.** Cache sources in memory until shortly before they expire (about 6 hours). If one fails early, resolve again once.
-5. **Limit lookups.** Run at most two at a time, since each uses a CPU core for seconds. A clicked track goes before look-ahead.
+5. **Don't repeat work.** If a clicked track is already being looked up early, wait for that lookup instead of starting another.
 
-A first click on a track that isn't cached still waits 6-10 seconds. Show that clearly. If it's too slow in use, try keeping a yt-dlp process running to avoid repeated startup and solving work.
+Clicking a track that wasn't looked up early still takes about 5-7 seconds to play, so show that clearly. Keeping the JavaScript solver loaded as well might remove much of the 3.5 s, but it is untested and means customising `yt-dlp`. Leave it until the wait proves to be a problem.
 
 ## Errors
 
-Each adapter has its own error type and maps tool output to cases the UI can act on: offline, track unavailable, yt-dlp or Deno missing, yt-dlp out of date. An unplayable track shows its error and the queue moves on, stopping after three failures in a row.
+Each adapter has its own error type and maps tool output to cases the UI can act on: offline, track unavailable, Python, yt-dlp or Deno missing, helper crashed, yt-dlp out of date. An unplayable track shows its error and the queue moves on, stopping after three failures in a row.
 
 ## Testing
 
 - `ytmu-core`: plain unit tests for the queue and state changes.
-- `ytmu-youtube`: parse saved yt-dlp JSON, with no network. One ignored-by-default test uses the real site.
+- `ytmu-youtube`: parse saved helper replies, and run against a fake helper to cover crashes and out-of-order replies, with no network. One ignored-by-default test uses the real site.
 - `ytmu-player`: play a generated tone to mpv's `null` output.
-- `ytmu-ui`: `#[gpui::test]` with fake catalog and player.
+- `ytmu-ui`: `#[gpui_kit::test]` with fake catalog and player.
 
 ## Build order
 
 Each step runs on its own.
 
-1. Workspace and one GPUI window.
+1. Workspace and one GPUI window. **Done.**
 2. `ytmu-core`, and libmpv playing a local file from Rust. Proves the binding.
-3. `ytmu-youtube`; play one hardcoded track.
+3. `ytmu-youtube` with the helper; play one hardcoded track.
 4. Player bar: play/pause, seek, volume.
 5. Search and results.
-6. Queue, look-ahead and stream cache.
+6. Queue, early lookups and stream cache.
 7. Media keys (MPRIS on Linux), then packaging, then macOS and Windows.
 
 ## Risks
 
 - **YouTube changes break lookups.** Keep yt-dlp updatable separately from ytmu. Its use may also conflict with YouTube's terms.
-- **Shipping size.** Deno's download is 43 MB. Start by using installed copies of the tools; decide on bundling at packaging time.
+- **Shipping size.** The app needs Python, `yt-dlp`, Deno (a 43 MB download) and libmpv. Python is usually present on Linux but not on Windows. Start by using installed copies of the tools; decide on bundling at packaging time.
 - **Licences.** Check libmpv's build licence and the `libmpv2` crate (LGPL-2.1) before distributing.
