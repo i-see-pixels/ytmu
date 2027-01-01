@@ -1,4 +1,4 @@
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 /// Plays one piece of audio at a time.
 ///
@@ -19,17 +19,32 @@ pub trait AudioPlayer {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AudioSource {
     location: String,
+    expires: Option<SystemTime>,
 }
 
 impl AudioSource {
     pub fn new(location: impl Into<String>) -> Self {
         Self {
             location: location.into(),
+            expires: None,
+        }
+    }
+
+    /// Marks the source as unusable from a certain moment.
+    pub fn expiring(self, expires: impl Into<Option<SystemTime>>) -> Self {
+        Self {
+            expires: expires.into(),
+            ..self
         }
     }
 
     pub fn location(&self) -> &str {
         &self.location
+    }
+
+    /// `None` if it stays usable.
+    pub fn expires(&self) -> Option<SystemTime> {
+        self.expires
     }
 }
 

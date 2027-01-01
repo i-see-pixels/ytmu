@@ -3,7 +3,7 @@ use std::{
     path::PathBuf,
     process::Command,
     sync::{Mutex, PoisonError},
-    time::Duration,
+    time::{Duration, SystemTime},
 };
 
 use async_channel::Receiver;
@@ -89,16 +89,28 @@ impl MusicCatalog for YtDlpCatalog {
         Ok(songs.into_iter().map(Track::from).collect())
     }
 
+    async fn similar(&self, id: &TrackId) -> Result<Vec<Track>, CatalogError> {
+        let request = Request::Similar { track: id.as_str() };
+        let songs: Vec<Song> = self.request(request).await?;
+        Ok(songs.into_iter().map(Track::from).collect())
+    }
+
     async fn resolve(&self, id: &TrackId) -> Result<AudioSource, CatalogError> {
         let request = Request::Resolve { track: id.as_str() };
         let stream: Stream = self.request(request).await?;
-        Ok(AudioSource::new(stream.url))
+        let expires = stream.expires.map(Duration::from_secs);
+        Ok(
+            AudioSource::new(stream.url)
+                .expiring(expires.map(|time| SystemTime::UNIX_EPOCH + time)),
+        )
     }
 }
 
 #[derive(Deserialize)]
 struct Stream {
     url: String,
+    /// In seconds since 1970.
+    expires: Option<u64>,
 }
 
 #[derive(Deserialize)]
@@ -282,6 +294,21 @@ for line in sys.stdin:
         assert!(first.duration.is_some() && first.artwork_url.is_some());
     }
 
+    #[test]
+    #[ignore = "needs the internet and the project's .venv"]
+    fn real_recommendations_are_other_songs_with_details() {
+        let get_lucky = TrackId::new("4D7u5KF7SP8");
+
+        let tracks = block_on(real_catalog().similar(&get_lucky)).unwrap();
+
+        let others: Vec<_> = tracks.iter().filter(|t| t.id != get_lucky).collect();
+        assert!(others.len() >= 10, "{others:?}");
+        for track in others {
+            assert!(!track.artist.is_empty(), "{track:?}");
+            assert!(track.duration.is_some() && track.artwork_url.is_some());
+        }
+    }
+
     /// Uses the real helper and the real site:
     /// `cargo test -p ytmu-youtube -- --ignored`
     #[test]
@@ -292,7 +319,10 @@ for line in sys.stdin:
 
         let (found, missing) = block_on(zip(catalog.resolve(&good), catalog.resolve(&bad)));
 
-        assert!(found.unwrap().location().starts_with("https://"));
+        let found = found.unwrap();
+        assert!(found.location().starts_with("https://"));
+        let in_an_hour = SystemTime::now() + Duration::from_secs(3600);
+        assert!(found.expires().is_some_and(|expires| expires > in_an_hour));
         assert_eq!(
             missing,
             Err(CatalogError::Unavailable(

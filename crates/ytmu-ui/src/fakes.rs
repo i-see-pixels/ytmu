@@ -16,7 +16,7 @@ use ytmu_core::{
     Volume,
 };
 
-use crate::{PlayerModel, SearchModel};
+use crate::{PlayerModel, SearchModel, lookups::Lookups};
 
 type LookupResult = Result<AudioSource, CatalogError>;
 type SearchResult = Result<Vec<Track>, CatalogError>;
@@ -57,6 +57,15 @@ impl Fakes {
         cx.new(|cx| PlayerModel::new(catalog, player, events, cx))
     }
 
+    pub fn lookups(&self) -> Lookups {
+        Lookups::new(self.catalog.clone())
+    }
+
+    /// Every lookup that was started, in order.
+    pub fn looked_up(&self) -> Vec<String> {
+        self.catalog.looked_up.lock().unwrap().clone()
+    }
+
     /// Lookups wait until this is called for their track.
     pub fn finish_lookup(&self, id: &str, result: LookupResult) {
         let (sender, _) = channel(&self.catalog.lookups, id);
@@ -67,6 +76,12 @@ impl Fakes {
     pub fn finish_search(&self, query: &str, result: SearchResult) {
         let (sender, _) = channel(&self.catalog.searches, query);
         sender.try_send(result).expect("search channel is open");
+    }
+
+    /// Recommendations wait until this is called for the track they are for.
+    pub fn finish_similar(&self, id: &str, result: SearchResult) {
+        let (sender, _) = channel(&self.catalog.recommendations, id);
+        sender.try_send(result).expect("channel is open");
     }
 
     pub fn send(&self, event: PlayerEvent) {
@@ -107,6 +122,8 @@ type Channels<T> = Mutex<HashMap<String, Channel<T>>>;
 struct FakeCatalog {
     lookups: Channels<LookupResult>,
     searches: Channels<SearchResult>,
+    recommendations: Channels<SearchResult>,
+    looked_up: Mutex<Vec<String>>,
 }
 
 /// The channel for a key, created by whichever side asks for it first.
@@ -125,7 +142,13 @@ impl MusicCatalog for FakeCatalog {
         result.recv().await.expect("search channel is open")
     }
 
+    async fn similar(&self, id: &TrackId) -> SearchResult {
+        let (_, result) = channel(&self.recommendations, id.as_str());
+        result.recv().await.expect("channel is open")
+    }
+
     async fn resolve(&self, id: &TrackId) -> LookupResult {
+        self.looked_up.lock().unwrap().push(id.as_str().into());
         let (_, result) = channel(&self.lookups, id.as_str());
         result.recv().await.expect("lookup channel is open")
     }

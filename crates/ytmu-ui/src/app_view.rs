@@ -10,15 +10,20 @@ use gpui_kit::{
     px,
 };
 
-use crate::{PlayerBar, PlayerModel, SearchModel, SearchResults, theme};
+use crate::{
+    PlayerBar, PlayerModel, QueuePanel, SearchModel, SearchResults, player_bar::ToggleQueue, theme,
+};
 
 /// The root view: fills the window and arranges every other view.
 pub struct AppView {
     search: Entity<SearchModel>,
     search_input: Entity<InputState>,
     search_results: Entity<SearchResults>,
+    player: Entity<PlayerModel>,
     player_bar: Entity<PlayerBar>,
-    _search_input_events: Subscription,
+    /// Exists only while it is open.
+    queue_panel: Option<Entity<QueuePanel>>,
+    _subscriptions: [Subscription; 2],
 }
 
 impl AppView {
@@ -30,14 +35,20 @@ impl AppView {
     ) -> Self {
         let search_input = cx.new(|cx| InputState::new(window, cx).placeholder("Search songs"));
         search_input.update(cx, |input, cx| input.focus(window, cx));
-        let search_input_events = cx.subscribe(&search_input, Self::on_search_input);
+        let player_bar = cx.new(|cx| PlayerBar::new(player.clone(), window, cx));
+        let subscriptions = [
+            cx.subscribe(&search_input, Self::on_search_input),
+            cx.subscribe(&player_bar, Self::on_toggle_queue),
+        ];
 
         Self {
             search_results: cx.new(|cx| SearchResults::new(search.clone(), player.clone(), cx)),
-            player_bar: cx.new(|cx| PlayerBar::new(player, window, cx)),
+            player,
+            player_bar,
+            queue_panel: None,
             search,
             search_input,
-            _search_input_events: search_input_events,
+            _subscriptions: subscriptions,
         }
     }
 
@@ -52,6 +63,14 @@ impl AppView {
             self.search
                 .update(cx, |search, cx| search.search(&query, cx));
         }
+    }
+
+    fn on_toggle_queue(&mut self, _: Entity<PlayerBar>, _: &ToggleQueue, cx: &mut Context<Self>) {
+        self.queue_panel = match self.queue_panel {
+            Some(_) => None,
+            None => Some(cx.new(|cx| QueuePanel::new(self.player.clone(), cx))),
+        };
+        cx.notify();
     }
 
     fn sidebar(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -156,6 +175,7 @@ impl Render for AppView {
             .child(
                 div()
                     .flex_1()
+                    .relative()
                     .min_h_0()
                     .flex()
                     .child(self.sidebar(cx))
@@ -167,7 +187,18 @@ impl Render for AppView {
                             .flex_col()
                             .child(self.top_bar())
                             .child(div().flex_1().min_h_0().child(self.search_results.clone())),
-                    ),
+                    )
+                    .children(self.queue_panel.clone().map(|panel| {
+                        // Covers the results, and keeps clicks from reaching them.
+                        div()
+                            .absolute()
+                            .top_0()
+                            .bottom_0()
+                            .right_0()
+                            .w(theme::QUEUE_WIDTH)
+                            .occlude()
+                            .child(panel)
+                    })),
             )
             .child(self.player_bar.clone())
     }
@@ -267,5 +298,50 @@ mod tests {
         });
 
         assert_eq!(fakes.last_command(), Command::SetPaused(true));
+    }
+
+    #[gpui_kit::test]
+    fn the_add_button_queues_a_track_without_playing_it(cx: &mut TestAppContext) {
+        let fakes = Fakes::new();
+        let (player, cx) = app_with_results(&fakes, cx);
+        cx.update(|window, cx| window.click(("track", 0_usize), cx));
+        cx.run_until_parked();
+
+        cx.update(|window, cx| {
+            window.render_frame(cx);
+            window.click(("add-to-queue", 0_usize), cx);
+        });
+
+        player.read_with(cx, |player, _| {
+            assert_eq!(player.queue().tracks(), [track("a"), track("a")]);
+            assert_eq!(player.playback().track(), Some(&track("a")));
+            assert_eq!(player.playback().state(), &PlaybackState::Resolving);
+        });
+    }
+
+    #[gpui_kit::test]
+    fn the_queue_opens_jumps_and_closes(cx: &mut TestAppContext) {
+        let fakes = Fakes::new();
+        let (player, cx) = app_with_results(&fakes, cx);
+        cx.update(|window, cx| window.click(("track", 0_usize), cx));
+        fakes.finish_similar("a", Ok(vec![track("b")]));
+        cx.run_until_parked();
+
+        cx.update(|window, cx| window.click("queue-button", cx));
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            window.render_frame(cx);
+            window.click(("queued", 1_usize), cx);
+        });
+        player.read_with(cx, |player, _| {
+            assert_eq!(player.playback().track(), Some(&track("b")));
+        });
+
+        cx.update(|window, cx| window.click("queue-button", cx));
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            window.render_frame(cx);
+            assert!(window.try_find("queue-panel").is_none());
+        });
     }
 }

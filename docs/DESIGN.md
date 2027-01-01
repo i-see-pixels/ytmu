@@ -1,6 +1,6 @@
 # ytmu: high-level design
 
-Status: agreed, 2027-01-01. Steps 1 to 5 of the build order are done.
+Status: agreed, 2027-01-01. Steps 1 to 6 of the build order are done.
 
 ytmu is a native, audio-only YouTube music player: search, play, queue. The first version has no login, library sync or downloads. How it should look is in [UI_DESIGN.md](UI_DESIGN.md).
 
@@ -24,7 +24,7 @@ About 3.5 s of each lookup is Deno solving YouTube's JavaScript from scratch. Th
 
 | Need | Choice | Reason |
 |---|---|---|
-| Search | `ytmusicapi`, in the same Python helper | Searches YouTube Music's songs, so results have artist, album, length and artwork, and no live streams. 0.4-0.8 s, against 1.4 s for `yt-dlp`, which returned re-uploads and live radio |
+| Search, recommendations | `ytmusicapi`, in the same Python helper | Searches YouTube Music's songs, so results have artist, album, length and artwork, and no live streams. 0.4-0.8 s, against 1.4 s for `yt-dlp`, which returned re-uploads and live radio |
 | Streams | `yt-dlp` + Deno, in a long-running Python helper | Works today; follows YouTube's changes; can be updated without rebuilding ytmu |
 | Audio | libmpv via the `libmpv2` crate | Streaming, Opus and seeking proven here; the Rust binding plays local files |
 | UI | `gpui-kit` | Text input, sliders and virtual lists are ready-made; the player bar, track rows, queue and layout are hand-written. The first window uses only the GPUI part |
@@ -63,9 +63,9 @@ flowchart TD
 | Crate | Owns | Must not know about |
 |---|---|---|
 | `ytmu-core` | `Track`, `Queue`, playback state, the traits below | GPUI, yt-dlp, mpv |
-| `ytmu-youtube` | The helper script and its process, parsing its replies, caching streams | GPUI, mpv |
+| `ytmu-youtube` | The helper script and its process, parsing its replies | GPUI, mpv |
 | `ytmu-player` | The mpv handle and its event thread | GPUI, YouTube |
-| `ytmu-ui` | Views, and the `PlayerModel` and `SearchModel` entities | Which adapters are in use |
+| `ytmu-ui` | Views, the `PlayerModel` and `SearchModel` entities, and remembering streams | Which adapters are in use |
 | `ytmu` | Creating the adapters and opening the window | Everything else |
 
 The prefix avoids a clash with Rust's built-in `core` crate. Storage gets its own crate when there is something to store.
@@ -75,7 +75,7 @@ The prefix avoids a clash with Rust's built-in `core` crate. Storage gets its ow
 A small Python script that ytmu starts once and keeps running, so its libraries are loaded only once. It contains no app logic.
 
 - **Protocol:** one JSON object per line. Each request has an ID that its reply repeats, so replies can arrive in any order. `yt-dlp`'s own logging goes to stderr so it can't corrupt replies.
-- **Workers:** two for searches, so a search never waits behind a slow lookup, and two for lookups, each with its own `yt-dlp` instance. Early lookups may use only one, so a click never waits behind them. Two at once works; its effect on speed is not yet measured.
+- **Workers:** two for searches and recommendations, so they never wait behind a slow lookup, and three for lookups, each with its own `yt-dlp` instance. ytmu looks up at most one track early at a time, which leaves one for the track the user chose and one in case they change their mind.
 - **Lifetime:** it starts with the app, in the background, and exits when its stdin closes, so it can't outlive ytmu. If it crashes, pending requests fail and it is restarted on the next request.
 
 Rust code sees none of this: it sits behind `MusicCatalog`.
@@ -88,6 +88,7 @@ A sketch; exact signatures are settled when they are built.
 #[async_trait]                  // lets the UI hold any catalog as `dyn MusicCatalog`
 trait MusicCatalog {            // implemented by ytmu-youtube
     async fn search(&self, query: &str) -> Result<Vec<Track>, CatalogError>;
+    async fn similar(&self, id: &TrackId) -> Result<Vec<Track>, CatalogError>;
     async fn resolve(&self, id: &TrackId) -> Result<AudioSource, CatalogError>;
 }
 
@@ -100,7 +101,7 @@ trait AudioPlayer {             // implemented by ytmu-player
 }                               // plus a channel of PlayerEvent: Started, Position, Ended, Failed
 ```
 
-`AudioSource` passes from catalog to player; views never use it. For now it holds only a location: streams play at the same speed without yt-dlp's suggested headers, and the expiry is added with the cache in step 6.
+`AudioSource` passes from catalog to player; views never use it. It holds a location (streams play at the same speed without yt-dlp's suggested headers) and and when it expires, which YouTube puts in the stream's address.
 
 ## Playing a track
 
@@ -148,8 +149,8 @@ stateDiagram-v2
     Resolving --> Failed: lookup error
     Buffering --> Failed: stream error
     Playing --> Failed: stream error
-    Failed --> Resolving: skip to next track
-    Failed --> Idle: queue finished or 3 failures in a row
+    Buffering --> Resolving: remembered stream no longer works
+    Failed --> Resolving: retry, or next track after 3 s
 ```
 
 Not drawn: clicking another track goes to `Resolving` from any state.
@@ -158,15 +159,16 @@ Rules:
 
 1. **The UI thread never waits.** yt-dlp runs in background tasks; mpv events arrive on their own thread and reach the UI through a channel.
 2. **The latest click wins.** Searches work the same way: a new one replaces the task of the old one. Starting a new lookup drops the previous task, which cancels it, and stops the current sound. `Playback` ignores player events that don't fit its state, such as late ones from the previous track.
-3. **Look up early.** Resolve the top search result when results appear, and the next queued track when one starts. Never more than that: each lookup costs about 5 s of CPU.
-4. **Reuse streams.** Cache sources in memory until shortly before they expire (about 6 hours). If one fails early, resolve again once.
-5. **Don't repeat work.** If a clicked track is already being looked up early, wait for that lookup instead of starting another.
+3. **Look up early.** Resolve the next queued track when one starts, and the top search result when results appear. One at a time, and never more than that: each lookup costs about 5 s of CPU.
+4. **Reuse streams.** `Lookups` keeps sources in memory until 10 minutes before they expire (about 6 hours). If a remembered one doesn't start, resolve it again once.
+5. **Don't repeat work.** If a clicked track is already being looked up early, wait for that lookup instead of starting another. Skipping waits 0.3 s before a lookup, so skipping past tracks doesn't look them up.
+6. **The music continues.** The queue holds the tracks the user chose, then recommended ones. When its last track starts, ytmu adds the songs YouTube Music itself would play next (`similar`, about 0.7 s for 50), leaving out those already queued. Tracks the user adds go before the recommended ones.
 
-Clicking a track that wasn't looked up early still takes about 5-7 seconds to play, so show that clearly. Keeping the JavaScript solver loaded as well might remove much of the 3.5 s, but it is untested and means customising `yt-dlp`. Leave it until the wait proves to be a problem.
+A track that was looked up early starts in about 0.1 s. Any other still takes about 5-9 s, so show that clearly. Keeping the JavaScript solver loaded as well might remove much of the 3.5 s, but it is untested and means customising `yt-dlp`. Leave it until the wait proves to be a problem.
 
 ## Errors
 
-Each adapter has its own error type and maps tool output to cases the UI can act on: offline, track unavailable, Python, yt-dlp or Deno missing, helper crashed, yt-dlp out of date. An unplayable track shows its error and the queue moves on, stopping after three failures in a row.
+Each adapter has its own error type and maps tool output to cases the UI can act on: offline, track unavailable, Python, yt-dlp or Deno missing, helper crashed, yt-dlp out of date. An unavailable track shows its error for 3 s and the queue moves on, stopping after three failures in a row. Errors that affect every track, such as being offline, stop at once.
 
 ## Testing
 
@@ -184,7 +186,7 @@ Each step runs on its own.
 3. `ytmu-youtube` with the helper; play one hardcoded track. **Done.**
 4. Player bar: play/pause, seek, volume. **Done.**
 5. Search and results, styled after YouTube Music. **Done.**
-6. Queue, early lookups and stream cache.
+6. Queue, early lookups and remembered streams. **Done.**
 7. Media keys (MPRIS on Linux), then packaging, then macOS and Windows.
 
 ## Risks

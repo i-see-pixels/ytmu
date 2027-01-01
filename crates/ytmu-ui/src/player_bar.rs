@@ -1,7 +1,8 @@
 use std::time::Duration;
 
 use gpui_kit::{
-    AppContext, Context, Entity, IntoElement, Pixels, Render, Subscription, TestSupportExt, Window,
+    AppContext, Context, Entity, EventEmitter, IntoElement, Pixels, Render, Subscription,
+    TestSupportExt, Window,
     assets::IconName,
     component::{
         Disableable, Icon, Sizable, StyledExt,
@@ -24,8 +25,14 @@ use crate::{
 };
 
 /// Both sides have the same width, so that the track is centred in the window.
-const SIDE_WIDTH: Pixels = px(200.);
+const SIDE_WIDTH: Pixels = px(260.);
 const SLIDER_HEIGHT: Pixels = px(24.);
+
+/// Sent when the user clicks the queue button. The bar doesn't know where the
+/// queue is shown; whoever arranges the window does.
+pub struct ToggleQueue;
+
+impl EventEmitter<ToggleQueue> for PlayerBar {}
 
 /// The bar along the bottom: what is playing, and the controls for it.
 pub struct PlayerBar {
@@ -113,9 +120,11 @@ impl PlayerBar {
         }
     }
 
-    /// Play or pause, and the time.
+    /// Previous, play or pause, next, and the time.
     fn controls(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let playback = self.player.read(cx).playback();
+        let player = self.player.read(cx);
+        let playback = player.playback();
+        let (has_track, has_next) = (playback.track().is_some(), player.queue().next().is_some());
         let busy = matches!(
             playback.state(),
             PlaybackState::Resolving | PlaybackState::Buffering
@@ -134,7 +143,14 @@ impl PlayerBar {
             .flex_none()
             .flex()
             .items_center()
-            .gap_3()
+            .gap_2()
+            .child(
+                skip_button("previous", SolidIcon::Previous, "Previous")
+                    .disabled(!has_track)
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.player.update(cx, |player, cx| player.previous(cx));
+                    })),
+            )
             .child(
                 Button::new("play-pause")
                     .ghost()
@@ -144,9 +160,16 @@ impl PlayerBar {
                         false => button.icon(Icon::new(icon)),
                     })
                     .accessibility_label(label)
-                    .disabled(busy || playback.track().is_none())
+                    .disabled(busy || !has_track)
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.player.update(cx, |player, cx| player.toggle(cx));
+                    })),
+            )
+            .child(
+                skip_button("next", SolidIcon::Next, "Next")
+                    .disabled(!has_next)
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.player.update(cx, |player, cx| player.next(cx));
                     })),
             )
             .children(time.map(|time| {
@@ -196,7 +219,7 @@ impl PlayerBar {
             }))
     }
 
-    fn volume_control(&self) -> impl IntoElement {
+    fn volume_and_queue(&self, cx: &mut Context<Self>) -> impl IntoElement {
         div()
             .w(SIDE_WIDTH)
             .flex_none()
@@ -213,6 +236,15 @@ impl PlayerBar {
                         .bg(theme::text())
                         .text_color(theme::text()),
                 ),
+            )
+            .child(
+                Button::new("queue-button")
+                    .ghost()
+                    .with_size(px(36.))
+                    .icon(Icon::new(IconName::ListMusic))
+                    .accessibility_label("Queue")
+                    .tooltip("Queue")
+                    .on_click(cx.listener(|_, _, _, cx| cx.emit(ToggleQueue))),
             )
     }
 
@@ -232,6 +264,14 @@ impl PlayerBar {
     }
 }
 
+fn skip_button(id: &'static str, icon: SolidIcon, label: &'static str) -> Button {
+    Button::new(id)
+        .ghost()
+        .with_size(px(36.))
+        .icon(Icon::new(icon))
+        .accessibility_label(label)
+}
+
 impl Render for PlayerBar {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let can_seek = self.player.read(cx).playback().can_seek();
@@ -248,7 +288,7 @@ impl Render for PlayerBar {
             .bg(theme::player_bar())
             .child(self.controls(cx))
             .child(self.track_info(cx))
-            .child(self.volume_control())
+            .child(self.volume_and_queue(cx))
             .when(can_seek, |bar| bar.child(self.progress()))
     }
 }

@@ -8,6 +8,9 @@ pub trait MusicCatalog: Send + Sync {
     /// Finds songs matching what the user typed, best match first.
     async fn search(&self, query: &str) -> Result<Vec<Track>, CatalogError>;
 
+    /// Recommends songs to play after this one. Can include the song itself.
+    async fn similar(&self, id: &TrackId) -> Result<Vec<Track>, CatalogError>;
+
     /// Finds playable audio for a track. This can take several seconds.
     async fn resolve(&self, id: &TrackId) -> Result<AudioSource, CatalogError>;
 }

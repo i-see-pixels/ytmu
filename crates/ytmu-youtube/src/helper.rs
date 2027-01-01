@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 #[serde(tag = "method", rename_all = "snake_case")]
 pub(crate) enum Request<'a> {
     Search { query: &'a str },
+    Similar { track: &'a str },
     Resolve { track: &'a str },
 }
 

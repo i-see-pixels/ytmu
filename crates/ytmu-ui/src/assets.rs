@@ -10,6 +10,8 @@ pub struct Assets;
 pub enum SolidIcon {
     Play,
     Pause,
+    Previous,
+    Next,
 }
 
 impl IconNamed for SolidIcon {
@@ -17,6 +19,8 @@ impl IconNamed for SolidIcon {
         match self {
             Self::Play => "ytmu/play.svg",
             Self::Pause => "ytmu/pause.svg",
+            Self::Previous => "ytmu/previous.svg",
+            Self::Next => "ytmu/next.svg",
         }
         .into()
     }
@@ -27,6 +31,8 @@ impl AssetSource for Assets {
         match path {
             "ytmu/play.svg" => Ok(Some(include_bytes!("../icons/play.svg").into())),
             "ytmu/pause.svg" => Ok(Some(include_bytes!("../icons/pause.svg").into())),
+            "ytmu/previous.svg" => Ok(Some(include_bytes!("../icons/previous.svg").into())),
+            "ytmu/next.svg" => Ok(Some(include_bytes!("../icons/next.svg").into())),
             _ => AllAssets.load(path),
         }
     }

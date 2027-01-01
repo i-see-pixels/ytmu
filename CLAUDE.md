@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 `ytmu` is a desktop music player for YouTube in Rust. It is **audio only: it never shows video**. It is built on [GPUI](https://gpui.rs) (Zed's GPU-accelerated UI framework). Targets are Linux, macOS and Windows. **Linux comes first**, but platform-specific code must stay isolated so the other two can be added later.
 
-**Status (2027-01-02):** steps 1 to 5 of the build order in `docs/DESIGN.md` are done. The app searches YouTube Music's songs and plays the one you click, with play/pause, seek and volume. Next is step 6: the queue, early lookups and a stream cache.
+**Status (2027-01-02):** steps 1 to 6 of the build order in `docs/DESIGN.md` are done. The app searches YouTube Music's songs and plays the one you click, with play/pause, seek, volume and a queue that continues with YouTube Music's recommendations. Next is step 7: media keys (MPRIS), then packaging.
 
 ## Working with the user
 
@@ -49,7 +49,7 @@ sudo apt install build-essential pkg-config cmake clang libfontconfig-dev libway
 Read `docs/DESIGN.md` before structural work: it has the crate layout, interfaces, playback flow, build order and the measurements behind them. In short: a Cargo workspace using ports and adapters, where `ytmu-ui`, `ytmu-youtube` (ytmusicapi, yt-dlp) and `ytmu-player` (libmpv) depend only on `ytmu-core`, and the `ytmu` binary wires them together.
 
 - `ytmusicapi` (search) and `yt-dlp` (streams) run inside a long-running Python helper owned by `ytmu-youtube`, speaking JSON lines over stdin/stdout. Starting it per request nearly doubles lookup time.
-- Finding a stream still takes about 5 s, mostly CPU, so it always runs in the background. Only the top search result and the next queued track are looked up early.
+- Finding a stream still takes about 5 s, mostly CPU, so it always runs in the background. Only the next queued track and the top search result are looked up early, one at a time; `lookups.rs` in `ytmu-ui` remembers what was found.
 - When lookups start failing, update first: `.venv/bin/pip install -U -r requirements.txt`. YouTube changes often.
 - yt-dlp needs Deno. Ubuntu's QuickJS works but takes over 40 s per lookup.
 - YouTube extraction breaks often. yt-dlp's formats stay inside `ytmu-youtube`; an `AudioSource` may pass to the player, but views never use it.

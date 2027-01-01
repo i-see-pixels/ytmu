@@ -56,7 +56,7 @@ Text stays on one line and ends with "…" when it doesn't fit.
 │            │  ▣ Title                                 │
 │ 240        │    Artist • Album • 3:25                 │ scrolls
 ┝━━━━━━━━━━━━┷━━━━━━━━━━━━━━━━━━━━━ progress ━━━━━━━━━━━┤
-│ ▶ 1:44 / 3:25      ▣ Title / Artist       volume      │ 72
+│ ⏮ ▶ ⏭ 1:44 / 3:25   ▣ Title / Artist   volume  queue │ 72
 └───────────────────────────────────────────────────────┘
 ```
 
@@ -74,9 +74,11 @@ Text stays on one line and ends with "…" when it doesn't fit.
 
 **Search box:** 480 × 42. Search icon, text, and a clear button once there is text. Searches on Enter.
 
-**Track row:** 80 high with a divider below. 56 px artwork, 16 px gap, then title over "Artist • Album • Length". The whole row is clickable†: hovering lightens it and shows a play icon over the artwork. The current track keeps an icon over its artwork, and clicking it pauses or resumes. Rows can also be reached with Tab and chosen with Enter.
+**Track row:** 80 high with a divider below. 56 px artwork, 16 px gap, then title over "Artist • Album • Length". The whole row is clickable†: hovering lightens it and shows a play icon over the artwork. The current track keeps an icon over its artwork, and clicking it pauses or resumes. Rows can also be reached with Tab and chosen with Enter. Under the mouse, a button at the right adds the track to the queue, and turns into a check mark for 1.5 s.
 
-**Player bar:** the progress line runs along its top edge, across the whole window. Left: play button (40 px icon area), then "position / length". Centre: 40 px† artwork, title over "Artist • Album". Right: volume.
+**Queue panel ("Up next"):** 360 px† wide, over the right side of the content. Rows are 56 high† with 32 px artwork, title over artist, and the length at the right. The current track has the hover colour and an icon over its artwork. "Similar songs", in secondary text, separates recommended tracks from the ones the user chose.
+
+**Player bar:** the progress line runs along its top edge, across the whole window. Left: previous, play (48 px†) and next (36 px), then "position / length". Centre: 40 px† artwork, title over "Artist • Album". Right: volume, then the queue button.
 
 **Spinner:** an arc that turns while it grows from 10° to 280° and shrinks back. Growing and shrinking take 667 ms each, eased with `cubic-bezier(0.4, 0, 0.2, 1)`, and move the arc on by 135°. The whole spinner also turns steadily, once every 1568 ms. Drawn in `spinner.rs`.
 
@@ -93,7 +95,5 @@ Text stays on one line and ends with "…" when it doesn't fit.
 Measured now for later steps:
 
 - **Chips:** 32 high, radius 8, white 10%, 12 inner padding. Selected: white with `#030303` text.
-- **Previous and next buttons:** 36 px with a 24 px icon, 12 px either side of the play button.
 - **Album cards:** square artwork, title 16 px below it, then a secondary line.
 - **Pill buttons:** 36 high, fully rounded. Primary is white with `#030303` text; secondary has a white 20–30% outline.
-- **Queue panel ("Up next"):** opens over the content, with smaller rows (32 px artwork) and the length on the right.
