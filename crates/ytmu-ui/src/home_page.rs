@@ -1,8 +1,11 @@
-use std::sync::Arc;
+use std::{
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 use gpui_kit::{
-    AnyElement, Context, Entity, EventEmitter, IntoElement, Render, Role, ScrollHandle,
-    SharedString, Subscription, Task, TestSupportExt, Window,
+    AnyElement, Context, Entity, EventEmitter, IntoElement, Pixels, Point, Render, Role,
+    ScrollEvent, ScrollHandle, SharedString, Subscription, Task, TestSupportExt, Window,
     assets::IconName,
     component::{
         Disableable, Icon, Sizable, StyledExt,
@@ -25,6 +28,34 @@ use crate::{
 
 /// Songs are shown in columns of this many.
 const SONGS_PER_COLUMN: usize = 4;
+/// A swipe ends when the fingers have been still for this long.
+const SWIPE_GAP: Duration = Duration::from_millis(150);
+
+/// Tells whether the fingers on a trackpad are moving sideways. GPUI offers each
+/// step to the row under the mouse and to the page behind it, so without this,
+/// both would move.
+#[derive(Default)]
+struct Swipe {
+    last_step: Option<Instant>,
+    sideways: bool,
+}
+
+impl Swipe {
+    /// The first step decides, as later ones are never perfectly straight. Only
+    /// a clear turn changes the direction.
+    fn is_sideways(&mut self, step: Point<Pixels>, now: Instant) -> bool {
+        let (x, y) = (step.x.abs(), step.y.abs());
+        let is_new = self
+            .last_step
+            .is_none_or(|last| now.duration_since(last) > SWIPE_GAP);
+        let turns = x.max(y) > px(6.) && x.max(y) > x.min(y) * 2.;
+        if is_new || turns {
+            self.sideways = x > y;
+        }
+        self.last_step = Some(now);
+        self.sideways
+    }
+}
 
 /// Sent when the user clicks an album or playlist.
 pub struct OpenCollection(pub Collection);
@@ -36,6 +67,7 @@ pub struct HomePage {
     catalog: Arc<dyn MusicCatalog>,
     player: Entity<PlayerModel>,
     shelves: Load<Vec<ShelfRow>>,
+    swipe: Swipe,
     images: Entity<gpui_kit::RetainAllImageCache>,
     _loading: Task<()>,
     _subscription: Subscription,
@@ -58,6 +90,7 @@ impl HomePage {
             _subscription: cx.observe(&player, |_, _, cx| cx.notify()),
             player,
             shelves: Load::Waiting,
+            swipe: Swipe::default(),
             // Kept with the page, so that going back to it shows them at once.
             images: gpui_kit::RetainAllImageCache::new(cx),
             _loading: Task::ready(()),
@@ -149,6 +182,15 @@ impl HomePage {
                     // So that an ordinary mouse wheel still scrolls the page.
                     .restrict_scroll_to_axis()
                     .track_scroll(&row.scroll)
+                    // This runs after the row itself has moved.
+                    .on_scroll(cx.listener(|this, event: &ScrollEvent, window, cx| {
+                        let step = event.delta.pixel_delta(window.line_height());
+                        if this.swipe.is_sideways(step, Instant::now()) {
+                            cx.stop_propagation(); // so the page stays still
+                        }
+                        cx.notify(); // the arrows may have to change
+                    }))
+                    .test_support()
                     .children(columns)
                     .children(cards),
             )
@@ -329,6 +371,7 @@ impl Render for HomePage {
             .size_full()
             .px(theme::PAGE_PADDING)
             .overflow_y_scroll()
+            .restrict_scroll_to_axis()
             .child(column().py_6().children(shelves))
             .into_any_element()
     }
@@ -336,7 +379,7 @@ impl Render for HomePage {
 
 #[cfg(test)]
 mod tests {
-    use gpui_kit::{TestAppContext, test::TestWindowExt};
+    use gpui_kit::{ScrollDelta, TestAppContext, test::TestWindowExt};
     use ytmu_core::CollectionId;
 
     use super::*;
@@ -376,5 +419,61 @@ mod tests {
         }
         assert!(offsets[0] < px(-100.), "{offsets:?}");
         assert_eq!(offsets[1..], [px(0.), px(0.)]);
+    }
+
+    #[gpui_kit::test]
+    fn a_swipe_moves_the_row_or_the_page_but_not_both(cx: &mut TestAppContext) {
+        cx.update(theme::init);
+        let fakes = Fakes::new();
+        let (catalog, player) = (fakes.catalog(), fakes.player_model(cx));
+        let (_page, cx) = cx.add_window_view(|_, cx| HomePage::new(catalog, player, cx));
+        let card = |index| {
+            ShelfItem::Collection(Collection {
+                id: CollectionId::new(format!("{index}")),
+                title: format!("Album {index}"),
+                description: String::new(),
+                artwork_url: None,
+            })
+        };
+        let shelf = |_| Shelf {
+            title: "Albums".into(),
+            items: (0..30).map(card).collect(),
+        };
+        fakes.finish_home(Ok((0..5).map(shelf).collect()));
+        cx.run_until_parked();
+
+        // How far this swipe moves the first card.
+        let mut swipe = |steps: &[(f32, f32)]| {
+            cx.update(|window, cx| {
+                window.render_frame(cx);
+                let before = window.find("shelf-0-0").bounds().origin;
+                for (x, y) in steps {
+                    let delta = ScrollDelta::Pixels(point(px(*x), px(*y)));
+                    window.scroll(("shelf", 0_usize), delta, cx);
+                }
+                window.find("shelf-0-0").bounds().origin - before
+            })
+        };
+        // No finger moves in a perfectly straight line.
+        let moved = swipe(&[(-9., -2.), (-30., -8.), (-20., 0.)]);
+        assert_eq!(moved, point(px(-59.), px(0.)));
+        let moved = swipe(&[(-1., -9.), (-4., -30.)]);
+        assert_eq!(moved, point(px(0.), px(-39.)));
+    }
+
+    #[test]
+    fn a_swipe_keeps_its_direction_until_it_clearly_turns() {
+        let mut swipe = Swipe::default();
+        let mut now = Instant::now();
+        let mut step = |x, y, pause| {
+            now += Duration::from_millis(pause);
+            swipe.is_sideways(point(px(x), px(y)), now)
+        };
+
+        assert!(step(-3., -1., 0));
+        assert!(step(-1., -2., 40), "a slow finger wobbles");
+        assert!(!step(-2., -20., 40), "but this is a turn");
+        assert!(!step(-2., -1., 40));
+        assert!(step(-2., -1., 200), "and this is a new swipe");
     }
 }

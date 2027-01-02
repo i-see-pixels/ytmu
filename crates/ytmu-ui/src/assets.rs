@@ -13,6 +13,8 @@ pub enum OwnIcon {
     Pause,
     Previous,
     Next,
+    ArrowUp,
+    ArrowDown,
     WindowMinimize,
     WindowMaximize,
     WindowRestore,
@@ -26,6 +28,8 @@ impl IconNamed for OwnIcon {
             Self::Pause => "ytmu/pause.svg",
             Self::Previous => "ytmu/previous.svg",
             Self::Next => "ytmu/next.svg",
+            Self::ArrowUp => "ytmu/arrow-up.svg",
+            Self::ArrowDown => "ytmu/arrow-down.svg",
             Self::WindowMinimize => "ytmu/window-minimize.svg",
             Self::WindowMaximize => "ytmu/window-maximize.svg",
             Self::WindowRestore => "ytmu/window-restore.svg",
@@ -42,6 +46,8 @@ impl AssetSource for Assets {
             "ytmu/pause.svg" => Ok(Some(include_bytes!("../icons/pause.svg").into())),
             "ytmu/previous.svg" => Ok(Some(include_bytes!("../icons/previous.svg").into())),
             "ytmu/next.svg" => Ok(Some(include_bytes!("../icons/next.svg").into())),
+            "ytmu/arrow-up.svg" => Ok(Some(include_bytes!("../icons/arrow-up.svg").into())),
+            "ytmu/arrow-down.svg" => Ok(Some(include_bytes!("../icons/arrow-down.svg").into())),
             "ytmu/window-minimize.svg" => {
                 Ok(Some(include_bytes!("../icons/window-minimize.svg").into()))
             }

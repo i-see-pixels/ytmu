@@ -59,6 +59,7 @@ impl SearchResults {
             .size_full()
             .px(theme::PAGE_PADDING)
             .overflow_y_scroll()
+            .restrict_scroll_to_axis()
             .child(column().py_6().child(heading("Songs").pb_4()).child(list))
             .into_any_element()
     }

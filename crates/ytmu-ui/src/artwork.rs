@@ -1,6 +1,6 @@
 use gpui_kit::{
-    AnyElement, Div, IntoElement, ObjectFit, Pixels, StyledImage, assets::IconName,
-    component::Icon, div, img, prelude::*,
+    AnyElement, Div, IntoElement, ObjectFit, Pixels, SharedString, StyledImage, assets::IconName,
+    component::Icon, div, img, prelude::*, retain_all,
 };
 use ytmu_core::{PlaybackState, Track};
 
@@ -9,6 +9,29 @@ use crate::{assets::OwnIcon, spinner::Spinner, theme};
 /// A track's square artwork.
 pub fn artwork(track: &Track, size: Pixels) -> impl IntoElement {
     cover(track.artwork_url.as_deref(), size)
+}
+
+/// A track's artwork for when it is the main thing on screen. Until the large
+/// image is there, and if it can't load, the small one shows.
+pub fn large_artwork(track: &Track, size: Pixels) -> impl IntoElement + use<> {
+    let large = track.large_artwork_url.clone().map(|url| {
+        // Keeps only this track's image, as large ones need a lot of memory.
+        let cache = SharedString::from(format!("large-{}", track.id.as_str()));
+        div()
+            .absolute()
+            .inset_0()
+            .image_cache(retain_all(cache))
+            .child(
+                img(url)
+                    .size(size)
+                    .rounded(theme::ARTWORK_RADIUS)
+                    .object_fit(ObjectFit::Cover),
+            )
+    });
+    div()
+        .relative()
+        .child(cover(track.artwork_url.as_deref(), size))
+        .children(large)
 }
 
 /// A square image, or a music note if there is none or it can't load.

@@ -70,7 +70,7 @@ fn to_command(event: MediaControlEvent) -> Option<MediaCommand> {
         MediaControlEvent::SetPosition(MediaPosition(position)) => MediaCommand::SeekTo(position),
         MediaControlEvent::Raise => MediaCommand::Raise,
         MediaControlEvent::Quit => MediaCommand::Quit,
-        _ => return None, // such as shuffle, which ytmu doesn't have
+        _ => return None, // such as shuffle, which only the window offers
     })
 }
 

@@ -136,6 +136,7 @@ mod tests {
             album: None,
             duration: None,
             artwork_url: None,
+            large_artwork_url: None,
         }
     }
 

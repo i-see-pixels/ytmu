@@ -198,6 +198,7 @@ mod tests {
                 album: None,
                 duration: None,
                 artwork_url: Some("https://art".into()),
+                large_artwork_url: None,
             }),
             status: MediaStatus::Playing,
             position: Duration::from_secs(5),

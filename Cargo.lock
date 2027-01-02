@@ -8965,6 +8965,7 @@ name = "ytmu-core"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "fastrand",
  "thiserror 2.0.31",
 ]
 

@@ -9,8 +9,8 @@ use async_channel::Receiver;
 use async_trait::async_trait;
 use serde::{Deserialize, de::DeserializeOwned};
 use ytmu_core::{
-    AudioSource, CatalogError, Collection, CollectionId, MusicCatalog, Shelf, ShelfItem, Track,
-    TrackId,
+    AudioSource, CatalogError, Collection, CollectionId, LyricLine, Lyrics, MusicCatalog, Shelf,
+    ShelfItem, Track, TrackId,
 };
 
 use crate::{
@@ -115,6 +115,12 @@ impl MusicCatalog for YtDlpCatalog {
         Ok(songs.into_iter().map(Track::from).collect())
     }
 
+    async fn lyrics(&self, id: &TrackId) -> Result<Option<Lyrics>, CatalogError> {
+        let request = Request::Lyrics { track: id.as_str() };
+        let lyrics: Option<FoundLyrics> = self.request(request).await?;
+        Ok(lyrics.map(Lyrics::from))
+    }
+
     async fn resolve(&self, id: &TrackId) -> Result<AudioSource, CatalogError> {
         let request = Request::Resolve { track: id.as_str() };
         let stream: Stream = self.request(request).await?;
@@ -141,6 +147,7 @@ struct Song {
     album: Option<String>,
     duration: Option<u64>,
     artwork_url: Option<String>,
+    large_artwork_url: Option<String>,
 }
 
 impl From<Song> for Track {
@@ -152,6 +159,7 @@ impl From<Song> for Track {
             album: song.album,
             duration: song.duration.map(Duration::from_secs),
             artwork_url: song.artwork_url,
+            large_artwork_url: song.large_artwork_url,
         }
     }
 }
@@ -191,6 +199,32 @@ impl From<FoundShelf> for Shelf {
         Self {
             title: shelf.title,
             items: items.collect(),
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct FoundLyrics {
+    lines: Vec<FoundLine>,
+    source: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct FoundLine {
+    text: String,
+    /// In milliseconds.
+    start: Option<u64>,
+}
+
+impl From<FoundLyrics> for Lyrics {
+    fn from(lyrics: FoundLyrics) -> Self {
+        let lines = lyrics.lines.into_iter().map(|line| LyricLine {
+            text: line.text,
+            start: line.start.map(Duration::from_millis),
+        });
+        Self {
+            lines: lines.collect(),
+            source: lyrics.source,
         }
     }
 }
@@ -252,8 +286,18 @@ import json, sys
 for line in sys.stdin:
     r = json.loads(line)
     song = {"id": "abc", "title": r["query"], "artists": ["A", "B", "C"],
-            "album": None, "duration": 205, "artwork_url": "https://art"}
+            "album": None, "duration": 205, "artwork_url": "https://art",
+            "large_artwork_url": "https://large-art"}
     print(json.dumps({"id": r["id"], "ok": [song]}), flush=True)
+"#;
+
+    const FINDS_LYRICS: &str = r#"
+import json, sys
+for line in sys.stdin:
+    r = json.loads(line)
+    lines = [{"text": "La la", "start": 1500}, {"text": "", "start": None}]
+    found = {"lines": lines, "source": None} if r["track"] == "song" else None
+    print(json.dumps({"id": r["id"], "ok": found}), flush=True)
 "#;
 
     fn catalog(script: &'static str) -> YtDlpCatalog {
@@ -323,8 +367,21 @@ for line in sys.stdin:
                 album: None,
                 duration: Some(Duration::from_secs(205)),
                 artwork_url: Some("https://art".into()),
+                large_artwork_url: Some("https://large-art".into()),
             }]
         );
+    }
+
+    #[test]
+    fn a_track_can_have_lyrics_or_none() {
+        let catalog = catalog(FINDS_LYRICS);
+        let lyrics = |id| block_on(catalog.lyrics(&TrackId::new(id))).unwrap();
+
+        let found = lyrics("song").expect("lyrics");
+        assert_eq!(found.lines[0].text, "La la");
+        assert_eq!(found.lines[0].start, Some(Duration::from_millis(1500)));
+        assert_eq!(found.lines[1].start, None);
+        assert_eq!(lyrics("instrumental"), None);
     }
 
     #[test]
@@ -388,6 +445,20 @@ for line in sys.stdin:
         let tracks = block_on(catalog.tracks(&collection.id)).unwrap();
         assert!(tracks.len() >= 3, "{tracks:?}");
         assert!(tracks.iter().all(|track| track.duration.is_some()));
+    }
+
+    #[test]
+    #[ignore = "needs the internet and the project's .venv"]
+    fn real_lyrics_have_times_and_can_be_missing() {
+        let catalog = real_catalog();
+        let (hello, instrumental) = (TrackId::new("Ei8UnOPJX7w"), TrackId::new("PP8IDd0eO6M"));
+
+        let (found, missing) = block_on(zip(catalog.lyrics(&hello), catalog.lyrics(&instrumental)));
+
+        let lines = found.unwrap().expect("lyrics").lines;
+        assert!(lines.len() > 10, "{lines:?}");
+        assert!(lines.iter().all(|line| line.start.is_some()), "{lines:?}");
+        assert_eq!(missing, Ok(None));
     }
 
     /// Uses the real helper and the real site:

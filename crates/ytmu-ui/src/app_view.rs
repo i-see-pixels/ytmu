@@ -17,11 +17,12 @@ use gpui_kit::{
 use ytmu_core::MusicCatalog;
 
 use crate::{
-    PlayerBar, PlayerModel, QueuePanel, SearchModel, SearchResults,
+    PlayerBar, PlayerModel, SearchModel, SearchResults,
     collection_page::CollectionPage,
     home_page::{HomePage, OpenCollection},
+    now_playing_page::NowPlayingPage,
     page::column,
-    player_bar::ToggleQueue,
+    player_bar::ToggleNowPlaying,
     theme,
     title_bar::{Side, buttons_width, title_bar},
 };
@@ -46,8 +47,8 @@ pub struct AppView {
     search_results: Entity<SearchResults>,
     player: Entity<PlayerModel>,
     player_bar: Entity<PlayerBar>,
-    /// Exists only while it is open.
-    queue_panel: Option<Entity<QueuePanel>>,
+    /// Exists only while it is open. It covers the other pages.
+    now_playing: Option<Entity<NowPlayingPage>>,
     _subscriptions: [Subscription; 3],
 }
 
@@ -66,7 +67,7 @@ impl AppView {
         let subscriptions = [
             cx.subscribe(&home, Self::on_open_collection),
             cx.subscribe(&search_input, Self::on_search_input),
-            cx.subscribe(&player_bar, Self::on_toggle_queue),
+            cx.subscribe(&player_bar, Self::on_toggle_now_playing),
         ];
 
         Self {
@@ -77,7 +78,7 @@ impl AppView {
             search_results: cx.new(|cx| SearchResults::new(search.clone(), player.clone(), cx)),
             player,
             player_bar,
-            queue_panel: None,
+            now_playing: None,
             search,
             search_input,
             _subscriptions: subscriptions,
@@ -85,6 +86,7 @@ impl AppView {
     }
 
     fn open(&mut self, page: Page, cx: &mut Context<Self>) {
+        self.set_now_playing(None, cx);
         // Searching again, for example, stays on the same page.
         let is_open =
             discriminant(&page) == discriminant(&self.page) && !matches!(page, Page::Collection(_));
@@ -96,7 +98,9 @@ impl AppView {
     }
 
     fn go_back(&mut self, cx: &mut Context<Self>) {
-        if let Some(page) = self.history.pop() {
+        if self.now_playing.is_some() {
+            self.set_now_playing(None, cx);
+        } else if let Some(page) = self.history.pop() {
             self.page = page;
             cx.notify();
         }
@@ -130,11 +134,23 @@ impl AppView {
         }
     }
 
-    fn on_toggle_queue(&mut self, _: Entity<PlayerBar>, _: &ToggleQueue, cx: &mut Context<Self>) {
-        self.queue_panel = match self.queue_panel {
-            Some(_) => None,
-            None => Some(cx.new(|cx| QueuePanel::new(self.player.clone(), cx))),
-        };
+    fn on_toggle_now_playing(
+        &mut self,
+        _: Entity<PlayerBar>,
+        _: &ToggleNowPlaying,
+        cx: &mut Context<Self>,
+    ) {
+        let page = self.now_playing.is_none().then(|| {
+            let (catalog, player) = (Arc::clone(&self.catalog), self.player.clone());
+            cx.new(|cx| NowPlayingPage::new(catalog, player, cx))
+        });
+        self.set_now_playing(page, cx);
+    }
+
+    fn set_now_playing(&mut self, page: Option<Entity<NowPlayingPage>>, cx: &mut Context<Self>) {
+        self.player_bar
+            .update(cx, |bar, cx| bar.set_expanded(page.is_some(), cx));
+        self.now_playing = page;
         cx.notify();
     }
 
@@ -168,14 +184,15 @@ impl AppView {
     }
 
     fn sidebar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let covered = self.now_playing.is_some();
         let home = sidebar_item("sidebar-home", IconName::House, "Home")
-            .when(matches!(self.page, Page::Home), |item| {
+            .when(matches!(self.page, Page::Home) && !covered, |item| {
                 item.bg(theme::highlight())
             })
             .on_click(cx.listener(|this, _, _, cx| this.open(Page::Home, cx)))
             .test_support();
         let search = sidebar_item("sidebar-search", IconName::Search, "Search")
-            .when(matches!(self.page, Page::Search), |item| {
+            .when(matches!(self.page, Page::Search) && !covered, |item| {
                 item.bg(theme::highlight())
             })
             .on_click(cx.listener(|this, _, window, cx| {
@@ -200,7 +217,8 @@ impl AppView {
         let covered = buttons_width(Side::Right, window, cx) - theme::PAGE_PADDING;
 
         // In the margin, so that the search box stays where it is.
-        let back = (!self.history.is_empty()).then(|| {
+        let can_go_back = self.now_playing.is_some() || !self.history.is_empty();
+        let back = can_go_back.then(|| {
             div().absolute().left_1().child(
                 Button::new("back")
                     .ghost()
@@ -275,10 +293,11 @@ fn sidebar_item(id: &'static str, icon: IconName, label: &'static str) -> Statef
 
 impl Render for AppView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let page: AnyElement = match &self.page {
-            Page::Home => self.home.clone().into_any_element(),
-            Page::Search => self.search_results.clone().into_any_element(),
-            Page::Collection(page) => page.clone().into_any_element(),
+        let page: AnyElement = match (&self.now_playing, &self.page) {
+            (Some(page), _) => page.clone().into_any_element(),
+            (None, Page::Home) => self.home.clone().into_any_element(),
+            (None, Page::Search) => self.search_results.clone().into_any_element(),
+            (None, Page::Collection(page)) => page.clone().into_any_element(),
         };
 
         div()
@@ -301,22 +320,10 @@ impl Render for AppView {
             .child(
                 div()
                     .flex_1()
-                    .relative()
                     .min_h_0()
                     .flex()
                     .child(self.sidebar(cx))
-                    .child(div().flex_1().min_w_0().h_full().child(page))
-                    .children(self.queue_panel.clone().map(|panel| {
-                        // Covers the results, and keeps clicks from reaching them.
-                        div()
-                            .absolute()
-                            .top_0()
-                            .bottom_0()
-                            .right_0()
-                            .w(theme::QUEUE_WIDTH)
-                            .occlude()
-                            .child(panel)
-                    })),
+                    .child(div().flex_1().min_w_0().h_full().child(page)),
             )
             .child(self.player_bar.clone())
     }
@@ -442,14 +449,14 @@ mod tests {
     }
 
     #[gpui_kit::test]
-    fn the_queue_opens_jumps_and_closes(cx: &mut TestAppContext) {
+    fn the_queue_opens_and_jumps(cx: &mut TestAppContext) {
         let fakes = Fakes::new();
         let (player, cx) = app_with_results(&fakes, cx);
         cx.update(|window, cx| window.click(("track", 0_usize), cx));
         fakes.finish_similar("a", Ok(vec![track("b")]));
         cx.run_until_parked();
 
-        cx.update(|window, cx| window.click("queue-button", cx));
+        cx.update(|window, cx| window.click("player-bar", cx));
         cx.run_until_parked();
         cx.update(|window, cx| {
             window.render_frame(cx);
@@ -457,13 +464,6 @@ mod tests {
         });
         player.read_with(cx, |player, _| {
             assert_eq!(player.playback().track(), Some(&track("b")));
-        });
-
-        cx.update(|window, cx| window.click("queue-button", cx));
-        cx.run_until_parked();
-        cx.update(|window, cx| {
-            window.render_frame(cx);
-            assert!(window.try_find("queue-panel").is_none());
         });
     }
 
@@ -541,6 +541,65 @@ mod tests {
             window.render_frame(cx);
             assert!(window.try_find("load-error").is_none());
             assert!(window.try_find("shelf-0-0").is_some());
+        });
+    }
+
+    #[gpui_kit::test]
+    fn the_now_playing_page_opens_from_the_bar_and_closes_again(cx: &mut TestAppContext) {
+        let fakes = Fakes::new();
+        let (_player, cx) = app_with_results(&fakes, cx);
+        cx.update(|window, cx| window.click(("track", 0_usize), cx));
+        cx.run_until_parked();
+
+        // Each way to close it, and whether the results show afterwards.
+        for (close, shows_results) in [
+            ("now-playing-button", true),
+            ("back", true),
+            ("sidebar-search", true),
+            ("sidebar-home", false),
+        ] {
+            cx.update(|window, cx| {
+                window.render_frame(cx);
+                window.click("player-bar", cx);
+            });
+            cx.run_until_parked();
+            cx.update(|window, cx| {
+                window.render_frame(cx);
+                assert!(window.try_find("now-playing-page").is_some());
+                assert!(window.try_find("queue-panel").is_some());
+                window.click(close, cx);
+            });
+            cx.run_until_parked();
+            cx.update(|window, cx| {
+                window.render_frame(cx);
+                assert!(window.try_find("now-playing-page").is_none(), "{close}");
+                let results = window.try_find(("track", 1_usize)).is_some();
+                assert_eq!(results, shows_results, "{close}");
+            });
+        }
+    }
+
+    #[gpui_kit::test]
+    fn controls_in_the_bar_do_not_open_the_page(cx: &mut TestAppContext) {
+        let fakes = Fakes::new();
+        let (player, cx) = app_with_results(&fakes, cx);
+        cx.update(|window, cx| window.click(("track", 0_usize), cx));
+        fakes.finish_lookup("a", Ok(AudioSource::new("a")));
+        cx.run_until_parked();
+        fakes.send(PlayerEvent::Started { duration: None });
+        cx.run_until_parked();
+
+        for button in ["play-pause", "mute", "repeat", "shuffle"] {
+            cx.update(|window, cx| {
+                window.render_frame(cx);
+                window.click(button, cx);
+                window.render_frame(cx);
+                assert!(window.try_find("now-playing-page").is_none(), "{button}");
+            });
+        }
+        player.read_with(cx, |player, _| {
+            assert_eq!(player.playback().state(), &PlaybackState::Paused);
+            assert_eq!(player.queue().repeat(), ytmu_core::Repeat::All);
         });
     }
 }

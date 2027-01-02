@@ -116,23 +116,10 @@ impl Render for QueuePanel {
             .size_full()
             .flex()
             .flex_col()
-            .px_4()
-            .bg(theme::background())
-            .border_l_1()
-            .border_color(theme::outline())
-            .child(
-                div()
-                    .h(theme::TOP_BAR_HEIGHT)
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .text_size(theme::NAVIGATION_TEXT)
-                    .font_medium()
-                    .child("Up next"),
-            )
             .when(tracks.is_empty(), |panel| {
                 panel.child(
                     div()
+                        .py_2()
                         .text_color(theme::secondary_text())
                         .child("Songs you play or add appear here."),
                 )
@@ -146,6 +133,7 @@ impl Render for QueuePanel {
                     .flex()
                     .flex_col()
                     .overflow_y_scroll()
+                    .restrict_scroll_to_axis()
                     .track_scroll(&self.scroll)
                     .children(tracks.iter().enumerate().flat_map(|(index, track)| {
                         let heading = (index == recommended).then(similar_heading);

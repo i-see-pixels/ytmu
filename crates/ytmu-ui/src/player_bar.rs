@@ -1,9 +1,8 @@
 use std::time::Duration;
 
 use gpui_kit::{
-    AppContext, Context, Entity, EventEmitter, IntoElement, Pixels, Render, Subscription,
-    TestSupportExt, Window,
-    assets::IconName,
+    AppContext, Context, Div, Entity, EventEmitter, IntoElement, MouseButton, Pixels, Render,
+    Subscription, TestSupportExt, Window,
     component::{
         Disableable, Icon, Sizable, StyledExt,
         button::{Button, ButtonVariants},
@@ -20,6 +19,7 @@ use crate::{
     PlayerModel,
     artwork::artwork,
     assets::OwnIcon,
+    bar_command::BarCommand,
     format::{credits, format_time},
     spinner::Spinner,
     theme,
@@ -29,11 +29,11 @@ use crate::{
 const SIDE_WIDTH: Pixels = px(260.);
 const SLIDER_HEIGHT: Pixels = px(24.);
 
-/// Sent when the user clicks the queue button. The bar doesn't know where the
-/// queue is shown; whoever arranges the window does.
-pub struct ToggleQueue;
+/// Sent when the user clicks the bar, or the arrow at its right. The bar doesn't
+/// know where the page is shown; whoever arranges the window does.
+pub struct ToggleNowPlaying;
 
-impl EventEmitter<ToggleQueue> for PlayerBar {}
+impl EventEmitter<ToggleNowPlaying> for PlayerBar {}
 
 /// The bar along the bottom: what is playing, and the controls for it.
 pub struct PlayerBar {
@@ -45,6 +45,8 @@ pub struct PlayerBar {
     dragging_to: Option<Duration>,
     volume_hovered: bool,
     dragging_volume: bool,
+    /// Whether the Now Playing page is open.
+    expanded: bool,
     _subscriptions: [Subscription; 3],
 }
 
@@ -71,8 +73,22 @@ impl PlayerBar {
             dragging_to: None,
             volume_hovered: false,
             dragging_volume: false,
+            expanded: false,
             _subscriptions: subscriptions,
         }
+    }
+
+    pub fn player(&self) -> &Entity<PlayerModel> {
+        &self.player
+    }
+
+    pub fn is_expanded(&self) -> bool {
+        self.expanded
+    }
+
+    pub fn set_expanded(&mut self, expanded: bool, cx: &mut Context<Self>) {
+        self.expanded = expanded;
+        cx.notify();
     }
 
     fn sync_seek_slider(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -169,32 +185,35 @@ impl PlayerBar {
             .items_center()
             .gap_2()
             .child(
-                skip_button("previous", OwnIcon::Previous, "Previous")
-                    .disabled(!has_track)
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.player.update(cx, |player, cx| player.previous(cx));
-                    })),
-            )
-            .child(
-                Button::new("play-pause")
-                    .ghost()
-                    .with_size(px(48.))
-                    .map(|button| match busy {
-                        true => button.child(Spinner::player_bar()),
-                        false => button.icon(Icon::new(icon)),
-                    })
-                    .accessibility_label(label)
-                    .disabled(busy || !has_track)
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.player.update(cx, |player, cx| player.toggle(cx));
-                    })),
-            )
-            .child(
-                skip_button("next", OwnIcon::Next, "Next")
-                    .disabled(!has_next)
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.player.update(cx, |player, cx| player.next(cx));
-                    })),
+                own_clicks()
+                    .child(
+                        skip_button("previous", OwnIcon::Previous, "Previous")
+                            .disabled(!has_track)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.player.update(cx, |player, cx| player.previous(cx));
+                            })),
+                    )
+                    .child(
+                        Button::new("play-pause")
+                            .ghost()
+                            .with_size(px(48.))
+                            .map(|button| match busy {
+                                true => button.child(Spinner::player_bar()),
+                                false => button.icon(Icon::new(icon)),
+                            })
+                            .accessibility_label(label)
+                            .disabled(busy || !has_track)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.player.update(cx, |player, cx| player.toggle(cx));
+                            })),
+                    )
+                    .child(
+                        skip_button("next", OwnIcon::Next, "Next")
+                            .disabled(!has_next)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.player.update(cx, |player, cx| player.next(cx));
+                            })),
+                    ),
             )
             .children(time.map(|time| {
                 div()
@@ -243,28 +262,36 @@ impl PlayerBar {
             }))
     }
 
-    fn volume_and_queue(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .w(SIDE_WIDTH)
-            .flex_none()
-            .flex()
-            .items_center()
-            .justify_end()
-            .gap_2()
-            .child(self.volume(cx))
-            .child(
-                side_button("queue-button", IconName::ListMusic, "Queue")
-                    .on_click(cx.listener(|_, _, _, cx| cx.emit(ToggleQueue))),
-            )
+    /// The buttons at the right. What they do is up to [`BarCommand`].
+    fn options(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        div().w(SIDE_WIDTH).flex_none().flex().justify_end().child(
+            own_clicks()
+                .gap_1()
+                .child(self.volume(cx))
+                .child(self.side_button(BarCommand::ChangeRepeat, cx))
+                .child(self.side_button(BarCommand::ToggleShuffle, cx))
+                .child(self.side_button(BarCommand::ToggleNowPlaying, cx)),
+        )
+    }
+
+    fn side_button(&self, command: BarCommand, cx: &mut Context<Self>) -> Button {
+        let look = command.look(self, cx);
+        let icon = Icon::default()
+            .path(look.icon)
+            .when(!look.is_on, |icon| icon.text_color(theme::faint_text()));
+
+        Button::new(command.id())
+            .ghost()
+            .with_size(px(32.)) // which makes the icon 24 px
+            .icon(icon)
+            .accessibility_label(look.label)
+            .tooltip(look.label)
+            .disabled(!look.is_enabled)
+            .on_click(cx.listener(move |this, _, _, cx| command.run(this, cx)))
     }
 
     /// A mute button. The slider opens beside it while the mouse is over either.
     fn volume(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let (icon, label) = match self.player.read(cx).volume().percent() {
-            0 => (IconName::VolumeOff, "Unmute"),
-            1..50 => (IconName::Volume1, "Mute"),
-            _ => (IconName::Volume2, "Mute"),
-        };
         // A drag may leave the slider, which shouldn't take it away.
         let open = self.volume_hovered || self.dragging_volume;
 
@@ -288,16 +315,13 @@ impl PlayerBar {
                     ),
                 )
             })
-            .child(
-                side_button("mute", icon, label).on_click(cx.listener(|this, _, _, cx| {
-                    this.player.update(cx, |player, cx| player.toggle_mute(cx));
-                })),
-            )
+            .child(self.side_button(BarCommand::ToggleMute, cx))
     }
 
     /// Runs along the top edge of the bar, half above it and half below.
     fn progress(&self) -> impl IntoElement {
-        div()
+        own_clicks()
+            .block()
             .absolute()
             .top(-SLIDER_HEIGHT / 2.)
             .left_0()
@@ -311,6 +335,16 @@ impl PlayerBar {
     }
 }
 
+/// Holds controls, whose clicks shouldn't reach the bar behind them.
+fn own_clicks() -> Div {
+    div()
+        .flex()
+        .items_center()
+        .gap_2()
+        .cursor_default()
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+}
+
 fn skip_button(id: &'static str, icon: OwnIcon, label: &'static str) -> Button {
     Button::new(id)
         .ghost()
@@ -319,22 +353,14 @@ fn skip_button(id: &'static str, icon: OwnIcon, label: &'static str) -> Button {
         .accessibility_label(label)
 }
 
-/// The buttons at the right, which all have 24 px icons.
-fn side_button(id: &'static str, icon: IconName, label: &'static str) -> Button {
-    Button::new(id)
-        .ghost()
-        .with_size(px(32.))
-        .icon(Icon::new(icon))
-        .accessibility_label(label)
-        .tooltip(label)
-}
-
 impl Render for PlayerBar {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let corners = window_corner_radii(window, cx);
-        let can_seek = self.player.read(cx).playback().can_seek();
+        let playback = self.player.read(cx).playback();
+        let (can_seek, has_track) = (playback.can_seek(), playback.track().is_some());
 
         div()
+            .id("player-bar")
             .relative()
             .w_full()
             .h(theme::PLAYER_BAR_HEIGHT)
@@ -348,8 +374,13 @@ impl Render for PlayerBar {
             .rounded_br(corners.bottom_right)
             .child(self.controls(cx))
             .child(self.track_info(cx))
-            .child(self.volume_and_queue(cx))
+            .child(self.options(cx))
             .when(can_seek, |bar| bar.child(self.progress()))
+            .when(has_track, |bar| {
+                bar.cursor_pointer()
+                    .on_click(cx.listener(|_, _, _, cx| cx.emit(ToggleNowPlaying)))
+            })
+            .test_support()
     }
 }
 
@@ -530,5 +561,29 @@ mod tests {
         cx.run_until_parked();
         cx.update(|window, cx| window.click("mute", cx));
         assert_eq!(fakes.last_command(), Command::SetVolume(Volume::new(50)));
+    }
+
+    #[gpui_kit::test]
+    fn side_buttons_switch_on_and_off(cx: &mut TestAppContext) {
+        let fakes = Fakes::new();
+        let (bar, cx) = playing_bar(&fakes, cx);
+
+        for (command, clicks) in [
+            (BarCommand::ToggleMute, 2),
+            (BarCommand::ToggleShuffle, 2),
+            (BarCommand::ChangeRepeat, 3),
+        ] {
+            let is_on =
+                |cx: &VisualTestContext| bar.read_with(cx, |bar, cx| command.look(bar, cx).is_on);
+            let at_first = is_on(cx);
+            for click in 1..=clicks {
+                cx.update(|window, cx| {
+                    window.render_frame(cx);
+                    window.click(command.id(), cx);
+                });
+                let back_again = click == clicks;
+                assert_eq!(is_on(cx) == at_first, back_again, "{command:?}");
+            }
+        }
     }
 }

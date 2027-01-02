@@ -167,6 +167,7 @@ impl Render for CollectionPage {
             .size_full()
             .px(theme::PAGE_PADDING)
             .overflow_y_scroll()
+            .restrict_scroll_to_axis()
             .child(
                 column()
                     .py_6()

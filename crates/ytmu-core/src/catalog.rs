@@ -1,6 +1,6 @@
 use async_trait::async_trait;
 
-use crate::{AudioSource, CollectionId, Shelf, Track, TrackId};
+use crate::{AudioSource, CollectionId, Lyrics, Shelf, Track, TrackId};
 
 /// Finds music, and the audio that belongs to it.
 #[async_trait]
@@ -16,6 +16,9 @@ pub trait MusicCatalog: Send + Sync {
 
     /// Recommends songs to play after this one. Can include the song itself.
     async fn similar(&self, id: &TrackId) -> Result<Vec<Track>, CatalogError>;
+
+    /// The words of a song. None if it has none, or nobody wrote them down.
+    async fn lyrics(&self, id: &TrackId) -> Result<Option<Lyrics>, CatalogError>;
 
     /// Finds playable audio for a track. This can take several seconds.
     async fn resolve(&self, id: &TrackId) -> Result<AudioSource, CatalogError>;

@@ -18,6 +18,7 @@ pub(crate) enum Request<'a> {
     Home,
     Tracks { collection: &'a str },
     Similar { track: &'a str },
+    Lyrics { track: &'a str },
     Resolve { track: &'a str },
 }
 

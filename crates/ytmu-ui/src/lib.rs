@@ -3,11 +3,14 @@
 mod app_view;
 mod artwork;
 mod assets;
+mod bar_command;
 mod collection_page;
 mod format;
 mod home_page;
 mod lookups;
+mod lyrics_view;
 mod media_session;
+mod now_playing_page;
 mod page;
 mod player_bar;
 mod player_model;

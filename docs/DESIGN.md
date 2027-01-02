@@ -100,6 +100,7 @@ trait MusicCatalog {            // implemented by ytmu-youtube
     async fn home(&self) -> Result<Vec<Shelf>, CatalogError>;
     async fn tracks(&self, id: &CollectionId) -> Result<Vec<Track>, CatalogError>;  // of an album or playlist
     async fn similar(&self, id: &TrackId) -> Result<Vec<Track>, CatalogError>;
+    async fn lyrics(&self, id: &TrackId) -> Result<Option<Lyrics>, CatalogError>;
     async fn resolve(&self, id: &TrackId) -> Result<AudioSource, CatalogError>;
 }
 
@@ -207,8 +208,10 @@ Each step runs on its own.
 8. Packaging for Linux: a `.deb` with a menu entry and icon. **Done.**
 9. macOS and Windows. **Written; not yet tried on a real computer.** GitHub Actions (`.github/workflows/build.yml`) does this for all three systems: it runs the tests, builds the app, starts it and takes a screenshot.
 10. Home page, and pages for albums and playlists. **Done.**
+11. Now Playing page, with large artwork, the queue and lyrics that follow the music. **Done.**
+12. Repeat and shuffle. **Done.**
 
-Ideas for later, from YouTube Music, in the suggested order: a Now Playing page with lyrics; artist pages, search for albums and artists, and search suggestions; Explore (new releases, charts, moods); shuffle, repeat and radio; a library of liked songs and history on this computer; keyboard shortcuts. Their data loads without an account. Signing in to YouTube is left out, because it means handling the user's login cookies.
+Ideas for later, from YouTube Music, in the suggested order: artist pages, search for albums and artists, and search suggestions; Explore (new releases, charts, moods); starting a radio from a song; a library of liked songs and history on this computer; keyboard shortcuts. Their data loads without an account. Signing in to YouTube is left out, because it means handling the user's login cookies.
 
 ## Risks
 

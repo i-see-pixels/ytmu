@@ -4,7 +4,7 @@ use async_channel::Receiver;
 use gpui_kit::{AppContext, Context, Task};
 use ytmu_core::{
     AudioPlayer, AudioSource, CatalogError, MusicCatalog, Playback, PlaybackState, PlayerError,
-    PlayerEvent, Queue, Track, TrackId, Volume,
+    PlayerEvent, Queue, Repeat, Track, TrackId, Volume,
 };
 
 use crate::lookups::Lookups;
@@ -112,8 +112,8 @@ impl PlayerModel {
     /// replace the queue.
     pub fn play_all(&mut self, tracks: Vec<Track>, index: usize, cx: &mut Context<Self>) {
         self.recommendations = None;
-        self.queue.replace(tracks);
-        self.play_from_queue(index, cx);
+        self.queue.replace(tracks, index);
+        self.play_from_queue(self.queue.current_index(), cx);
     }
 
     /// Whether this is the track in the player bar.
@@ -159,6 +159,22 @@ impl PlayerModel {
         } else {
             self.seek(Duration::ZERO, cx);
         }
+    }
+
+    /// Puts the rest of the queue in a random order, or back in its own.
+    pub fn toggle_shuffle(&mut self, cx: &mut Context<Self>) {
+        self.queue.toggle_shuffle();
+        self.continue_queue(cx); // the current track may be the last one now
+        self.look_ahead(cx);
+        cx.notify();
+    }
+
+    /// Switches between repeating nothing, the queue, and the current track.
+    pub fn change_repeat(&mut self, cx: &mut Context<Self>) {
+        self.queue.set_repeat(self.queue.repeat().following());
+        self.continue_queue(cx);
+        self.look_ahead(cx);
+        cx.notify();
     }
 
     /// Names a track the user is likely to choose, to find its audio early.
@@ -277,7 +293,10 @@ impl PlayerModel {
                 self.continue_queue(cx);
                 self.look_ahead(cx);
             }
-            PlaybackState::Idle => self.play_next(cx),
+            PlaybackState::Idle => match self.queue.repeat() {
+                Repeat::One => self.play_from_queue(self.queue.current_index(), cx),
+                Repeat::Off | Repeat::All => self.play_next(cx),
+            },
             PlaybackState::Failed(_) => {
                 if before == PlaybackState::Buffering && self.source_is_old {
                     self.look_up_again(cx);
@@ -318,7 +337,10 @@ impl PlayerModel {
     /// When the last track in the queue is reached, adds similar ones, so that
     /// the music doesn't stop.
     fn continue_queue(&mut self, cx: &mut Context<Self>) {
-        if self.queue.next().is_some() || self.recommendations.is_some() {
+        // A queue that starts again needs no more tracks, unless it would repeat
+        // a single one.
+        let starts_again = self.queue.repeat() == Repeat::All && self.queue.tracks().len() > 1;
+        if !self.queue.is_at_end() || starts_again || self.recommendations.is_some() {
             return;
         }
         let Some(id) = self.playback.track().map(|track| track.id.clone()) else {
@@ -655,5 +677,48 @@ mod tests {
         model.read_with(cx, |model, _| {
             assert_eq!(model.playback().state(), &PlaybackState::Playing);
         });
+    }
+
+    #[gpui_kit::test]
+    fn repeating_one_track_plays_it_again(cx: &mut TestAppContext) {
+        let fakes = Fakes::new();
+        let model = fakes.player_model(cx);
+        play_all(&model, &["a", "b"], cx);
+        model.update(cx, |model, cx| {
+            model.change_repeat(cx);
+            model.change_repeat(cx);
+            assert_eq!(model.queue().repeat(), Repeat::One);
+        });
+        start(&fakes, "a", cx);
+
+        fakes.send(PlayerEvent::Ended);
+        cx.run_until_parked();
+        assert_eq!(fakes.loaded(), ["a", "a"]);
+
+        // The user can still move on.
+        fakes.finish_lookup("b", Ok(AudioSource::new("b")));
+        model.update(cx, |model, cx| model.next(cx));
+        cx.executor().advance_clock(SKIP_PAUSE);
+        cx.run_until_parked();
+        assert_eq!(fakes.loaded(), ["a", "a", "b"]);
+    }
+
+    #[gpui_kit::test]
+    fn repeating_the_queue_starts_it_again(cx: &mut TestAppContext) {
+        let fakes = Fakes::new();
+        let model = fakes.player_model(cx);
+        model.update(cx, |model, cx| {
+            model.change_repeat(cx);
+            model.play_all(vec![track("a"), track("b")], 0, cx);
+        });
+        start(&fakes, "a", cx);
+        fakes.send(PlayerEvent::Ended);
+        cx.run_until_parked();
+        start(&fakes, "b", cx);
+        fakes.send(PlayerEvent::Ended);
+        cx.run_until_parked();
+
+        assert_eq!(fakes.loaded(), ["a", "b", "a"]);
+        model.read_with(cx, |model, _| assert_eq!(model.queue().current_index(), 0));
     }
 }

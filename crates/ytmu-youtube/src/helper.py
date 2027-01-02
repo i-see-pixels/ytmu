@@ -15,6 +15,9 @@ stdout. Replies carry the id of their request and may come in any order:
     {"id": 4, "method": "tracks", "collection": "OLAK5uy_..."}
     {"id": 4, "ok": [{"id": "sMcWOaJFuw0", ...}]}
 
+    {"id": 5, "method": "lyrics", "track": "Ei8UnOPJX7w"}
+    {"id": 5, "ok": {"lines": [{"text": "Hello, it's me", "start": 6370}, ...], "source": ...}}
+
     {"id": 1, "method": "resolve", "track": "sMcWOaJFuw0"}
     {"id": 1, "ok": {"url": "https://...", "expires": 1798900000}}
     {"id": 1, "error": {"kind": "unavailable", "message": "..."}}
@@ -22,6 +25,7 @@ stdout. Replies carry the id of their request and may come in any order:
 
 import json
 import os
+import re
 import shutil
 import signal
 import sys
@@ -40,6 +44,7 @@ HOME_SHELVES = 12
 COLLECTION_LIMIT = 200
 ARTWORK_WIDTH = 112
 COVER_WIDTH = 226
+LARGE_ARTWORK_WIDTH = 720
 
 # Keep the real stdout for replies, and send everything else that gets printed,
 # including by child processes, to stderr.
@@ -110,6 +115,7 @@ def to_track(song, thumbnails, duration):
         "album": (song.get("album") or {}).get("name"),
         "duration": duration,
         "artwork_url": pick_image(thumbnails, ARTWORK_WIDTH),
+        "large_artwork_url": large_image(thumbnails),
     }
 
 
@@ -123,6 +129,13 @@ def pick_image(images, width):
     if sharp:
         return sharp[0]["url"]
     return images[-1]["url"] if images else None
+
+
+def large_image(images):
+    """Google's image server makes square covers in any size that is asked for."""
+    url = pick_image(images, LARGE_ARTWORK_WIDTH)
+    size = f"=w{LARGE_ARTWORK_WIDTH}-h{LARGE_ARTWORK_WIDTH}-"
+    return url and re.sub(r"=w(\d+)-h\1-", size, url)
 
 
 def home(request):
@@ -176,6 +189,19 @@ def search(request):
 def similar(request):
     """The songs YouTube Music itself would play after this one."""
     return from_queue(music().get_watch_playlist(videoId=request["track"], radio=True))
+
+
+def lyrics(request):
+    """None if the song has no lyrics."""
+    page = music().get_watch_playlist(videoId=request["track"], limit=1).get("lyrics")
+    found = music().get_lyrics(page, timestamps=True) if page else None
+    if not found:
+        return None
+    if found["hasTimestamps"]:
+        lines = [{"text": line.text, "start": line.start_time} for line in found["lyrics"]]
+    else:
+        lines = [{"text": line, "start": None} for line in found["lyrics"].splitlines()]
+    return {"lines": lines, "source": found["source"]}
 
 
 def from_queue(queue):
@@ -265,6 +291,7 @@ def main():
         "home": (home, quick),
         "tracks": (tracks, quick),
         "similar": (similar, quick),
+        "lyrics": (lyrics, quick),
         "resolve": (resolve, ThreadPoolExecutor(RESOLVE_WORKERS)),
     }
     for line in sys.stdin:

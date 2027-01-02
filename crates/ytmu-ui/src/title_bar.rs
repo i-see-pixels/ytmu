@@ -66,13 +66,17 @@ fn shown_buttons(side: Side, window: &Window, cx: &App) -> Vec<WindowButton> {
     if !draws_title_bar(window) {
         return Vec::new();
     }
-    let layout = cx
-        .button_layout()
-        .unwrap_or_else(gpui_kit::WindowButtonLayout::linux_default);
     let supported = window.window_controls();
-    let buttons = match side {
-        Side::Left => layout.left,
-        Side::Right => layout.right,
+    let buttons = match (cx.button_layout(), side) {
+        (Some(layout), Side::Left) => layout.left,
+        (Some(layout), Side::Right) => layout.right,
+        // The desktop doesn't say, so use the most common order.
+        (None, Side::Left) => [None; 3],
+        (None, Side::Right) => [
+            Some(WindowButton::Minimize),
+            Some(WindowButton::Maximize),
+            Some(WindowButton::Close),
+        ],
     };
     buttons
         .into_iter()

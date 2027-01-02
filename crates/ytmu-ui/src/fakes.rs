@@ -12,8 +12,8 @@ use async_channel::{Receiver, Sender};
 use async_trait::async_trait;
 use gpui_kit::{AppContext, Entity, TestAppContext};
 use ytmu_core::{
-    AudioPlayer, AudioSource, CatalogError, CollectionId, MusicCatalog, PlayerError, PlayerEvent,
-    Shelf, Track, TrackId, Volume,
+    AudioPlayer, AudioSource, CatalogError, CollectionId, Lyrics, MusicCatalog, PlayerError,
+    PlayerEvent, Shelf, Track, TrackId, Volume,
 };
 
 use crate::{PlayerModel, SearchModel, lookups::Lookups};
@@ -21,6 +21,7 @@ use crate::{PlayerModel, SearchModel, lookups::Lookups};
 type LookupResult = Result<AudioSource, CatalogError>;
 type SearchResult = Result<Vec<Track>, CatalogError>;
 type HomeResult = Result<Vec<Shelf>, CatalogError>;
+type LyricsResult = Result<Option<Lyrics>, CatalogError>;
 type Channel<T> = (Sender<T>, Receiver<T>);
 
 #[derive(Debug, Clone, PartialEq)]
@@ -101,6 +102,12 @@ impl Fakes {
         sender.try_send(result).expect("channel is open");
     }
 
+    /// Loading lyrics waits until this is called for their track.
+    pub fn finish_lyrics(&self, id: &str, result: LyricsResult) {
+        let (sender, _) = channel(&self.catalog.lyrics, id);
+        sender.try_send(result).expect("channel is open");
+    }
+
     pub fn send(&self, event: PlayerEvent) {
         self.events
             .0
@@ -130,6 +137,7 @@ pub fn track(id: &str) -> Track {
         album: None,
         duration: None,
         artwork_url: None,
+        large_artwork_url: None,
     }
 }
 
@@ -142,6 +150,7 @@ struct FakeCatalog {
     recommendations: Channels<SearchResult>,
     home: Channels<HomeResult>,
     collections: Channels<SearchResult>,
+    lyrics: Channels<LyricsResult>,
     looked_up: Mutex<Vec<String>>,
 }
 
@@ -173,6 +182,11 @@ impl MusicCatalog for FakeCatalog {
 
     async fn similar(&self, id: &TrackId) -> SearchResult {
         let (_, result) = channel(&self.recommendations, id.as_str());
+        result.recv().await.expect("channel is open")
+    }
+
+    async fn lyrics(&self, id: &TrackId) -> LyricsResult {
+        let (_, result) = channel(&self.lyrics, id.as_str());
         result.recv().await.expect("channel is open")
     }
 

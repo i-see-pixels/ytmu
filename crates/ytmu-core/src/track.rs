@@ -9,6 +9,8 @@ pub struct Track {
     pub album: Option<String>,
     pub duration: Option<Duration>,
     pub artwork_url: Option<String>,
+    /// The same picture, large enough to fill much of a window.
+    pub large_artwork_url: Option<String>,
 }
 
 /// Identifies a track within its catalog.
