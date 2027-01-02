@@ -42,6 +42,8 @@ pub struct PlayerBar {
     /// Where the user is dragging the seek slider to. Until they let go, the
     /// slider follows the mouse instead of the music.
     dragging_to: Option<Duration>,
+    volume_hovered: bool,
+    dragging_volume: bool,
     _subscriptions: [Subscription; 3],
 }
 
@@ -66,6 +68,8 @@ impl PlayerBar {
             seek_slider,
             volume_slider,
             dragging_to: None,
+            volume_hovered: false,
+            dragging_volume: false,
             _subscriptions: subscriptions,
         }
     }
@@ -124,11 +128,18 @@ impl PlayerBar {
         event: &SliderEvent,
         cx: &mut Context<Self>,
     ) {
-        if let SliderEvent::Change(value) = event {
-            // Converting to `u8` also keeps the number within 0 to 255.
-            let volume = Volume::new(value.end().round() as u8);
-            self.player
-                .update(cx, |player, cx| player.set_volume(volume, cx));
+        match event {
+            SliderEvent::Change(value) => {
+                self.dragging_volume = true;
+                // Converting to `u8` also keeps the number within 0 to 255.
+                let volume = Volume::new(value.end().round() as u8);
+                self.player
+                    .update(cx, |player, cx| player.set_volume(volume, cx));
+            }
+            SliderEvent::Release(_) => {
+                self.dragging_volume = false;
+                cx.notify();
+            }
         }
     }
 
@@ -238,25 +249,48 @@ impl PlayerBar {
             .flex()
             .items_center()
             .justify_end()
-            .gap_3()
-            .text_color(theme::secondary_text())
-            .child(Icon::new(IconName::Volume2).size(px(20.)))
+            .gap_2()
+            .child(self.volume(cx))
             .child(
-                div().w(px(100.)).child(
-                    Slider::new(&self.volume_slider)
-                        .accessibility_label("Volume")
-                        .bg(theme::text())
-                        .text_color(theme::text()),
-                ),
-            )
-            .child(
-                Button::new("queue-button")
-                    .ghost()
-                    .with_size(px(36.))
-                    .icon(Icon::new(IconName::ListMusic))
-                    .accessibility_label("Queue")
-                    .tooltip("Queue")
+                side_button("queue-button", IconName::ListMusic, "Queue")
                     .on_click(cx.listener(|_, _, _, cx| cx.emit(ToggleQueue))),
+            )
+    }
+
+    /// A mute button. The slider opens beside it while the mouse is over either.
+    fn volume(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let (icon, label) = match self.player.read(cx).volume().percent() {
+            0 => (IconName::VolumeOff, "Unmute"),
+            1..50 => (IconName::Volume1, "Mute"),
+            _ => (IconName::Volume2, "Mute"),
+        };
+        // A drag may leave the slider, which shouldn't take it away.
+        let open = self.volume_hovered || self.dragging_volume;
+
+        div()
+            .id("volume")
+            .test_support()
+            .flex()
+            .items_center()
+            .gap_3()
+            .on_hover(cx.listener(|this, hovered, _, cx| {
+                this.volume_hovered = *hovered;
+                cx.notify();
+            }))
+            .when(open, |volume| {
+                volume.child(
+                    div().id("volume-slider").test_support().w(px(100.)).child(
+                        Slider::new(&self.volume_slider)
+                            .accessibility_label("Volume")
+                            .bg(theme::text())
+                            .text_color(theme::text()),
+                    ),
+                )
+            })
+            .child(
+                side_button("mute", icon, label).on_click(cx.listener(|this, _, _, cx| {
+                    this.player.update(cx, |player, cx| player.toggle_mute(cx));
+                })),
             )
     }
 
@@ -282,6 +316,16 @@ fn skip_button(id: &'static str, icon: SolidIcon, label: &'static str) -> Button
         .with_size(px(36.))
         .icon(Icon::new(icon))
         .accessibility_label(label)
+}
+
+/// The buttons at the right, which all have 24 px icons.
+fn side_button(id: &'static str, icon: IconName, label: &'static str) -> Button {
+    Button::new(id)
+        .ghost()
+        .with_size(px(32.))
+        .icon(Icon::new(icon))
+        .accessibility_label(label)
+        .tooltip(label)
 }
 
 impl Render for PlayerBar {
@@ -435,5 +479,52 @@ mod tests {
         bar.read_with(cx, |bar, cx| {
             assert_eq!(bar.volume_slider.read(cx).value().end(), 20.);
         });
+    }
+
+    #[gpui_kit::test]
+    fn the_volume_slider_opens_under_the_mouse(cx: &mut TestAppContext) {
+        let fakes = Fakes::new();
+        let (bar, cx) = playing_bar(&fakes, cx);
+        let slider = bar.read_with(cx, |bar, _| bar.volume_slider.clone());
+        let is_open = |cx: &mut VisualTestContext| {
+            cx.run_until_parked();
+            cx.update(|window, cx| {
+                window.render_frame(cx);
+                window.try_find("volume-slider").is_some()
+            })
+        };
+        assert!(!is_open(cx));
+
+        cx.update(|window, cx| window.hover("mute", cx));
+        assert!(is_open(cx));
+        cx.update(|window, cx| window.hover("volume-slider", cx));
+        assert!(is_open(cx));
+
+        // It stays while the user drags, even when the mouse leaves it.
+        slider.update(cx, |_, cx| cx.emit(SliderEvent::Change(70.0.into())));
+        cx.update(|window, cx| window.hover("play-pause", cx));
+        assert!(is_open(cx));
+        slider.update(cx, |_, cx| cx.emit(SliderEvent::Release(70.0.into())));
+        assert!(!is_open(cx));
+    }
+
+    #[gpui_kit::test]
+    fn muting_remembers_the_volume(cx: &mut TestAppContext) {
+        let fakes = Fakes::new();
+        let (bar, cx) = playing_bar(&fakes, cx);
+        let player = bar.read_with(cx, |bar, _| bar.player.clone());
+        player.update(cx, |player, cx| player.set_volume(Volume::new(80), cx));
+
+        cx.update(|window, cx| window.click("mute", cx));
+        assert_eq!(fakes.last_command(), Command::SetVolume(Volume::MUTED));
+        cx.run_until_parked();
+        cx.update(|window, cx| window.click("mute", cx));
+        assert_eq!(fakes.last_command(), Command::SetVolume(Volume::new(80)));
+
+        // Turned down by hand, there is nothing to go back to.
+        player.update(cx, |player, cx| player.set_volume(Volume::MUTED, cx));
+        cx.run_until_parked();
+        cx.update(|window, cx| window.click("mute", cx));
+        assert_eq!(fakes.last_command(), Command::SetVolume(Volume::new(50)));
     }
 }

@@ -29,6 +29,8 @@ pub struct PlayerModel {
     playback: Playback,
     queue: Queue,
     volume: Volume,
+    /// What to go back to, while muted with the mute button.
+    volume_before_mute: Option<Volume>,
     lookups: Lookups,
     /// What happens next without the user: playing the current track once it is
     /// found, or moving on after a failure. Replacing or dropping a task cancels
@@ -76,6 +78,7 @@ impl PlayerModel {
             playback: Playback::default(),
             queue: Queue::default(),
             volume,
+            volume_before_mute: None,
             next_step: None,
             source_is_old: false,
             failures: 0,
@@ -173,7 +176,21 @@ impl PlayerModel {
     pub fn set_volume(&mut self, volume: Volume, cx: &mut Context<Self>) {
         if report(self.player.set_volume(volume)) {
             self.volume = volume;
+            self.volume_before_mute = None;
             cx.notify();
+        }
+    }
+
+    /// Silences the sound, or brings it back as loud as it was.
+    pub fn toggle_mute(&mut self, cx: &mut Context<Self>) {
+        if self.volume == Volume::MUTED {
+            // `None` if the user turned the volume all the way down instead.
+            let volume = self.volume_before_mute;
+            self.set_volume(volume.unwrap_or(Volume::new(INITIAL_VOLUME)), cx);
+        } else {
+            let volume = self.volume;
+            self.set_volume(Volume::MUTED, cx);
+            self.volume_before_mute = Some(volume);
         }
     }
 

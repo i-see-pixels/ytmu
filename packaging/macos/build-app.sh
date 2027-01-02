@@ -35,13 +35,24 @@ uv=uv-aarch64-apple-darwin
 )
 cp "$work/$uv/uv" "$contents/MacOS/uv"
 
+frameworks=@executable_path/../Frameworks/
+
 # Copies libmpv and every library it uses into the app, and makes them find each
 # other there. Without input, it stops if it can't find one.
 dylibbundler --create-dir --overwrite-files --bundle-deps \
     --search-path "$(brew --prefix)/lib" \
     --fix-file "$contents/MacOS/ytmu" \
     --dest-dir "$contents/Frameworks" \
-    --install-path @executable_path/../Frameworks/ < /dev/null
+    --install-path "$frameworks" < /dev/null
+
+# It also adds that folder to the search paths of each library, sometimes twice,
+# and macOS refuses to load a library with the same path twice. They aren't
+# needed, as the libraries are now found by their full path.
+for file in "$contents/MacOS/ytmu" "$contents/Frameworks"/*.dylib; do
+    while otool -l "$file" | grep -qF "path $frameworks (offset"; do
+        install_name_tool -delete_rpath "$frameworks" "$file"
+    done
+done
 
 # Apple silicon only runs signed programs. "-" signs without an Apple account, so
 # macOS still warns when the app was downloaded.

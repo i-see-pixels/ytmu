@@ -78,7 +78,7 @@ Text stays on one line and ends with "…" when it doesn't fit.
 
 **Queue panel ("Up next"):** 360 px† wide, over the right side of the content. Rows are 56 high† with 32 px artwork, title over artist, and the length at the right. The current track has the hover colour and an icon over its artwork. "Similar songs", in secondary text, separates recommended tracks from the ones the user chose.
 
-**Player bar:** the progress line runs along its top edge, across the whole window. Left: previous, play (48 px†) and next (36 px), then "position / length". Centre: 40 px† artwork, title over "Artist • Album". Right: volume, then the queue button.
+**Player bar:** the progress line runs along its top edge, across the whole window. Left: previous, play (48 px†) and next (36 px), then "position / length". Centre: 40 px† artwork, title over "Artist • Album". Right: the volume button, then the queue button, both with 24 px icons. Clicking the volume button mutes, and its icon shows the level. A 100 px† slider opens at its left while the mouse is over either, and during a drag.
 
 **Spinner:** an arc that turns while it grows from 10° to 280° and shrinks back. Growing and shrinking take 667 ms each, eased with `cubic-bezier(0.4, 0, 0.2, 1)`, and move the arc on by 135°. The whole spinner also turns steadily, once every 1568 ms. Drawn in `spinner.rs`.
 

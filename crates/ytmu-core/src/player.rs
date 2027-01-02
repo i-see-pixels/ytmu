@@ -53,6 +53,7 @@ impl AudioSource {
 pub struct Volume(u8);
 
 impl Volume {
+    pub const MUTED: Self = Self(0);
     pub const MAX: Self = Self(100);
 
     /// Values above 100 become 100.
