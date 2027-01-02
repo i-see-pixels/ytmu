@@ -193,6 +193,8 @@ def handle(method, request):
 
 
 def main():
+    sys.stdin.reconfigure(encoding="utf-8")  # Windows would use an older encoding
+
     # Ctrl+C in a terminal reaches us too, but stopping is up to ytmu: when it
     # exits, stdin closes and the loop below ends.
     signal.signal(signal.SIGINT, signal.SIG_IGN)

@@ -1,0 +1,8 @@
+[target.'cfg(windows)']
+rustflags = [
+    # Don't need the Visual C++ runtime to be installed.
+    "-C", "target-feature=+crt-static",
+    # Windows gives the main thread 1 MB, which is tight for a deep UI in a
+    # debug build. Linux and macOS give it 8 MB.
+    "-C", "link-arg=/STACK:8388608",
+]

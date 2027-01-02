@@ -1,6 +1,6 @@
 # ytmu: high-level design
 
-Status: agreed, 2027-01-01. Steps 1 to 7 of the build order are done.
+Status: agreed, 2027-01-01. Steps 1 to 8 of the build order are done.
 
 ytmu is a native, audio-only YouTube music player: search, play, queue. The first version has no login, library sync or downloads. How it should look is in [UI_DESIGN.md](UI_DESIGN.md).
 
@@ -63,7 +63,7 @@ flowchart TD
     player -. "C library" .-> mpv
     mpv -. "fetches audio" .-> yt
     mpv -.-> speakers
-    media -. "MPRIS" .-> desktop
+    media -. "MPRIS, or souvlaki on Windows and macOS" .-> desktop
 ```
 
 | Crate | Owns | Must not know about |
@@ -71,7 +71,7 @@ flowchart TD
 | `ytmu-core` | `Track`, `Queue`, playback state, the traits below | GPUI, yt-dlp, mpv |
 | `ytmu-youtube` | The helper script and its process, parsing its replies | GPUI, mpv |
 | `ytmu-player` | The mpv handle and its event thread | GPUI, YouTube |
-| `ytmu-media` | The system's media controls. All code for one system is in one module; systems without one do nothing | GPUI, mpv, YouTube |
+| `ytmu-media` | The system's media controls. `mpris.rs` is for Linux, and `native.rs` for Windows and macOS | GPUI, mpv, YouTube |
 | `ytmu-ui` | Views, the `PlayerModel` and `SearchModel` entities, and remembering streams | Which adapters are in use |
 | `ytmu` | Creating the adapters and opening the window | Everything else |
 
@@ -84,6 +84,8 @@ A small Python script that ytmu starts once and keeps running, so its libraries 
 - **Protocol:** one JSON object per line. Each request has an ID that its reply repeats, so replies can arrive in any order. `yt-dlp`'s own logging goes to stderr so it can't corrupt replies.
 - **Workers:** two for searches and recommendations, so they never wait behind a slow lookup, and three for lookups, each with its own `yt-dlp` instance. ytmu looks up at most one track early at a time, which leaves one for the track the user chose and one in case they change their mind.
 - **Lifetime:** it starts with the app, in the background, and exits when its stdin closes, so it can't outlive ytmu. If it crashes, pending requests fail and it is restarted on the next request.
+
+- **Installation:** `tools.rs` installs the packages in `requirements.txt` for each user, in `~/.local/share/ytmu` (`%LOCALAPPDATA%\ytmu` on Windows, `~/Library/Application Support/ytmu` on macOS), on the first start (about 45 s). It updates them at most once a week, before the helper starts, and carries on with the old ones if that fails. They aren't part of the ytmu package, because YouTube changes more often than ytmu is released, and Ubuntu's own yt-dlp is months old. Meanwhile `StartView` fills the window. Development builds use the project's `.venv` instead. Linux uses the system's Python. Windows and macOS may have none, so there ytmu comes with [uv](https://docs.astral.sh/uv/), a single program that downloads Python as well.
 
 Rust code sees none of this: it sits behind `MusicCatalog`.
 
@@ -200,8 +202,8 @@ Each step runs on its own.
 5. Search and results, styled after YouTube Music. **Done.**
 6. Queue, early lookups and remembered streams. **Done.**
 7. Media keys on Linux (MPRIS). **Done.**
-8. Packaging for Linux, including the desktop entry and app icon.
-9. macOS and Windows.
+8. Packaging for Linux: a `.deb` with a menu entry and icon. **Done.**
+9. macOS and Windows. **Written; not yet tried on a real computer.** GitHub Actions (`.github/workflows/build.yml`) does this for all three systems: it runs the tests, builds the app, starts it and takes a screenshot.
 
 ## Risks
 
@@ -209,5 +211,7 @@ Each step runs on its own.
 - **Lookup time depends on the computer.** The same lookups took 5 s and later 9 s on one laptop, because its CPU was running slower.
 - **Slow DNS delays the start.** On one network, IPv6 name lookups intermittently hung for 15 s, which delayed mpv (and `curl`) by the same time. ytmu shows "Starting…" meanwhile. `RES_OPTIONS=no-aaaa` skips those lookups on Linux, but isn't set by ytmu because it would break IPv6-only networks.
 - **Live streams don't play.** They need the HLS manifests that are skipped for speed. Song search never returns them, so they can't be picked.
-- **Shipping size.** The app needs Python, `yt-dlp`, Deno (a 43 MB download) and libmpv. Python is usually present on Linux but not on Windows. Start by using installed copies of the tools; decide on bundling at packaging time.
+- **Unsigned apps.** Windows and macOS warn about downloaded programs from unknown developers. Avoiding that takes a paid certificate or Apple account.
+- **Nobody tests macOS by hand.** We have no Mac, so only what GitHub Actions checks is known to work. The app is for Apple silicon only, and needs the macOS version it was built on or newer, because it contains Homebrew's libraries. Some of those are under the GPL.
+- **One package per release.** The `.deb` is linked to the library versions of the Ubuntu or Debian release it was built on. Flatpak would avoid that, but is more work.
 - **Licences.** Check libmpv's build licence the `libmpv2` crate (LGPL-2.1) and `mpris-server` (MPL-2.0) before distributing.

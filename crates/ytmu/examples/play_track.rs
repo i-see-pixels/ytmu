@@ -15,7 +15,7 @@ const DEFAULT_TRACK: &str = "sMcWOaJFuw0";
 fn main() -> Result<(), Box<dyn Error>> {
     let id = TrackId::new(env::args().nth(1).unwrap_or(DEFAULT_TRACK.into()));
 
-    let catalog = YtDlpCatalog::new(".venv/bin/python")?;
+    let catalog = YtDlpCatalog::new(ytmu_youtube::python_in(".venv".as_ref()))?;
     let (player, events) = MpvPlayer::new()?;
     player.set_volume(Volume::new(50))?;
 

@@ -12,6 +12,7 @@ mod queue_panel;
 mod search_model;
 mod search_results;
 mod spinner;
+mod start_view;
 mod theme;
 
 #[cfg(test)]
@@ -25,4 +26,5 @@ pub use player_model::PlayerModel;
 pub use queue_panel::QueuePanel;
 pub use search_model::SearchModel;
 pub use search_results::SearchResults;
+pub use start_view::StartView;
 pub use theme::init;

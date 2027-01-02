@@ -1,0 +1,136 @@
+# Tests ytmu on Linux, Windows and macOS, and builds and starts the app on each.
+# The apps and screenshots can be downloaded from the page of each run.
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    # The .deb works on this Ubuntu release and newer ones.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Install libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config cmake clang libfontconfig-dev \
+            libwayland-dev libx11-xcb-dev libxkbcommon-x11-dev libssl-dev libvulkan1 libmpv-dev \
+            dbus xvfb imagemagick mesa-vulkan-drivers
+      - run: rustup update stable && rustup component add clippy rustfmt
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
+      - name: Test the media controls on a desktop bus
+        run: dbus-run-session -- cargo test -p ytmu-media --locked -- --ignored
+      - run: packaging/linux/build-deb.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ytmu-linux-deb
+          path: target/ytmu_*.deb
+      - name: Install the package
+        run: sudo apt-get install -y ./target/ytmu_*.deb
+      - name: Start the app and wait until its tools are installed
+        run: dbus-run-session -- xvfb-run -s '-screen 0 1280x800x24' packaging/linux/try-app.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: screenshot-linux
+          path: target/screenshot.png
+          if-no-files-found: ignore
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: rustup update stable && rustup component add clippy
+      - run: packaging/windows/get-libraries.ps1
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
+      - run: packaging/windows/build-zip.ps1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ytmu-windows-x64
+          path: target/windows/ytmu
+      - name: Start the app and wait until its tools are installed
+        run: |
+          $app = Start-Process target\windows\ytmu\ytmu.exe -PassThru
+          $deadline = (Get-Date).AddMinutes(4)
+          while (-not (Test-Path "$env:LOCALAPPDATA\ytmu\installed.txt")) {
+            if ($app.HasExited) { throw "ytmu stopped with code $($app.ExitCode)" }
+            if ((Get-Date) -gt $deadline) { break }
+            Start-Sleep 1
+          }
+          Start-Sleep 10
+
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $image = New-Object System.Drawing.Bitmap $screen.Width, $screen.Height
+          [System.Drawing.Graphics]::FromImage($image).CopyFromScreen(0, 0, 0, 0, $image.Size)
+          $image.Save("$PWD\target\screenshot.png")
+
+          if ($app.HasExited) { throw "ytmu stopped with code $($app.ExitCode)" }
+          $helper = Get-CimInstance Win32_Process -Filter "ParentProcessId = $($app.Id)" |
+            Where-Object CommandLine -Match 'Answers ytmu'
+          if (-not $helper) { throw 'The yt-dlp helper is not running' }
+          Stop-Process $app
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: screenshot-windows
+          path: target/screenshot.png
+          if-no-files-found: ignore
+
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: rustup update stable && rustup component add clippy
+      - run: brew install mpv dylibbundler
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
+      - run: packaging/macos/build-app.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ytmu-macos-arm64
+          path: target/ytmu-*-macos-arm64.zip
+      - name: Start the app and wait until its tools are installed
+        run: |
+          # The app has to work without Homebrew's libraries.
+          brew unlink mpv
+          target/macos/ytmu.app/Contents/MacOS/ytmu &
+          app=$!
+          for _ in $(seq 240); do
+            [ -f "$HOME/Library/Application Support/ytmu/installed.txt" ] && break
+            kill -0 $app
+            sleep 1
+          done
+          sleep 10
+          screencapture -x target/screenshot.png || true
+          kill -0 $app
+          pgrep -P $app -f 'Answers ytmu'
+          kill $app
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: screenshot-macos
+          path: target/screenshot.png
+          if-no-files-found: ignore

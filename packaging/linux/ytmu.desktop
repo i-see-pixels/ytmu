@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=ytmu
+GenericName=Music Player
+Comment=Search for songs on YouTube and listen to them
+Exec=ytmu
+Icon=ytmu
+Terminal=false
+Categories=AudioVideo;Audio;Player;
+Keywords=music;songs;youtube;audio;
+StartupWMClass=ytmu

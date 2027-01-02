@@ -88,6 +88,8 @@ Text stays on one line and ends with "…" when it doesn't fit.
 | Track row, over the artwork | 24 | 2 |
 | Page | 28 | 3 |
 
+**Start screen†:** while ytmu installs its tools, the window shows only the page spinner and a line of secondary text, centred. It appears after 0.5 s, so a normal start doesn't flash. If it fails, the error and a "Try again" button take its place.
+
 **Messages:** empty, loading and error states are centred in the content area in secondary text. Errors use the error colour.
 
 ## Not built yet

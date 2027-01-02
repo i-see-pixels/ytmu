@@ -1,7 +1,6 @@
 use std::{
     io,
     path::PathBuf,
-    process::Command,
     sync::{Mutex, PoisonError},
     time::{Duration, SystemTime},
 };
@@ -11,7 +10,10 @@ use async_trait::async_trait;
 use serde::{Deserialize, de::DeserializeOwned};
 use ytmu_core::{AudioSource, CatalogError, MusicCatalog, Track, TrackId};
 
-use crate::helper::{Failure, FailureKind, Helper, Outcome, Request};
+use crate::{
+    helper::{Failure, FailureKind, Helper, Outcome, Request},
+    process::background_command,
+};
 
 /// Built into the program, so there is no extra file to find at run time.
 const HELPER_SCRIPT: &str = include_str!("helper.py");
@@ -50,10 +52,12 @@ impl YtDlpCatalog {
 
     fn start_helper(&self) -> Result<Helper, CatalogError> {
         // -I: ignore Python settings and modules from the user's environment.
-        Helper::start(Command::new(&self.python).args(["-I", "-c", self.script])).map_err(|error| {
-            let python = self.python.display();
-            CatalogError::Setup(format!("could not run Python at {python}: {error}"))
-        })
+        Helper::start(background_command(&self.python).args(["-I", "-c", self.script])).map_err(
+            |error| {
+                let python = self.python.display();
+                CatalogError::Setup(format!("could not run Python at {python}: {error}"))
+            },
+        )
     }
 
     /// Sends a request, first replacing the helper if it has stopped.
@@ -161,6 +165,7 @@ mod tests {
     use futures_lite::future::{block_on, zip};
 
     use super::*;
+    use crate::tools::{SYSTEM_PYTHON, python_in};
 
     /// Waits for two requests, then answers the second one first.
     const REVERSES_REPLIES: &str = r#"
@@ -197,11 +202,11 @@ for line in sys.stdin:
 "#;
 
     fn catalog(script: &'static str) -> YtDlpCatalog {
-        YtDlpCatalog::with_script("python3", script).expect("python3 should start")
+        YtDlpCatalog::with_script(SYSTEM_PYTHON, script).expect("Python should start")
     }
 
     fn real_catalog() -> YtDlpCatalog {
-        let python = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.venv/bin/python");
+        let python = python_in(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.venv").as_ref());
         YtDlpCatalog::new(python).unwrap()
     }
 

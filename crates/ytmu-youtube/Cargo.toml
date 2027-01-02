@@ -13,6 +13,7 @@ ytmu-core.workspace = true
 
 [dev-dependencies]
 futures-lite.workspace = true
+tempfile.workspace = true
 
 [lints]
 workspace = true

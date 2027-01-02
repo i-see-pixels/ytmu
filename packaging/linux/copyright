@@ -1,0 +1,20 @@
+ytmu includes or builds on work by others:
+
+Roboto font
+  Copyright Google Inc. Apache License 2.0, in full at
+  /usr/share/common-licenses/Apache-2.0
+
+Lucide icons
+  Copyright Lucide Contributors. ISC License, in full in LICENSE-LUCIDE.
+
+mpris-server
+  Mozilla Public License 2.0, in full at /usr/share/common-licenses/MPL-2.0.
+  Source: https://crates.io/crates/mpris-server
+
+libmpv2 (Rust bindings)
+  GNU Lesser General Public License 2.1, in full at
+  /usr/share/common-licenses/LGPL-2.1
+  Source: https://crates.io/crates/libmpv2
+
+Other Rust crates are listed in Cargo.lock in ytmu's source code. Each names
+its licence on https://crates.io.

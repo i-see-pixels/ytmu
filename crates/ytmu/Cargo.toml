@@ -7,8 +7,10 @@ publish.workspace = true
 [dependencies]
 anyhow.workspace = true
 blocking.workspace = true
+dirs.workspace = true
 gpui-kit.workspace = true
 ureq.workspace = true
+ytmu-core.workspace = true
 ytmu-media.workspace = true
 ytmu-player.workspace = true
 ytmu-ui.workspace = true
@@ -16,7 +18,9 @@ ytmu-youtube.workspace = true
 
 [dev-dependencies]
 futures-lite.workspace = true
-ytmu-core.workspace = true
+
+[target.'cfg(windows)'.build-dependencies]
+embed-resource.workspace = true
 
 [lints]
 workspace = true

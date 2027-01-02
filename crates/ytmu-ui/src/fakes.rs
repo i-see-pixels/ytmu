@@ -46,6 +46,10 @@ impl Fakes {
         }
     }
 
+    pub fn catalog(&self) -> Arc<dyn MusicCatalog> {
+        self.catalog.clone()
+    }
+
     pub fn search_model(&self, cx: &mut TestAppContext) -> Entity<SearchModel> {
         let catalog = self.catalog.clone();
         cx.new(|_| SearchModel::new(catalog))

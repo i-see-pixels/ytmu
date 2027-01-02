@@ -6,11 +6,15 @@ publish.workspace = true
 
 [dependencies]
 async-channel.workspace = true
+raw-window-handle.workspace = true
 ytmu-core.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 futures-lite.workspace = true
 mpris-server.workspace = true
+
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+souvlaki.workspace = true
 
 [lints]
 workspace = true

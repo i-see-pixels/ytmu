@@ -46,6 +46,7 @@ async fn serve(updates: Receiver<NowPlaying>, commands: Sender<MediaCommand>) ->
     // The process ID keeps the name unique if ytmu is started twice.
     let player = Player::builder(&format!("ytmu.instance{}", process::id()))
         .identity("ytmu")
+        .desktop_entry("ytmu") // for its icon
         .can_raise(true)
         .can_quit(true)
         .can_control(true)

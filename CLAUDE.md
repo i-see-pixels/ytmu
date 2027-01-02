@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 `ytmu` is a desktop music player for YouTube in Rust. It is **audio only: it never shows video**. It is built on [GPUI](https://gpui.rs) (Zed's GPU-accelerated UI framework). Targets are Linux, macOS and Windows. **Linux comes first**, but platform-specific code must stay isolated so the other two can be added later.
 
-**Status (2027-01-02):** steps 1 to 7 of the build order in `docs/DESIGN.md` are done. The app searches YouTube Music's songs and plays the one you click, with play/pause, seek, volume and a queue that continues with YouTube Music's recommendations, and media keys work on Linux. Next is step 8: packaging.
+**Status (2027-01-02):** steps 1 to 8 of the build order in `docs/DESIGN.md` are done, and step 9 (Windows and macOS) is written but not yet tried on a real computer. The user can test Windows, but has no Mac. The app searches YouTube Music's songs and plays the one you click, with play/pause, seek, volume and a queue that continues with YouTube Music's recommendations, and media keys work on Linux, and it can be packaged as a `.deb`.
 
 ## Working with the user
 
@@ -24,17 +24,29 @@ The first build takes about 6 minutes; after that, rebuilding our own crates tak
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt  # once: ytmusicapi, yt-dlp and Deno
 
-cargo run                                       # run the app (needs .venv; set YTMU_PYTHON to use another Python)
+cargo run                                       # run the app (uses .venv; set YTMU_PYTHON to use another Python)
 cargo run -p ytmu-player --example play -- <file>  # hear the player without the UI
 cargo run --example play_track                     # find and play a YouTube track (needs .venv)
 cargo check --workspace                         # fast type check
 cargo test --workspace                          # all tests
 cargo test -p <crate> <test_name>               # a single test
-cargo test -p ytmu-youtube -- --ignored         # the tests that use the real site
+cargo test -p ytmu-youtube -- --ignored         # the tests that use the real site, and one that installs the tools
 cargo test -p ytmu-media -- --ignored           # the test that needs a desktop session
 cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --all
+packaging/linux/build-deb.sh                    # build target/ytmu_*.deb (first time: over 10 minutes)
 ```
+
+On Windows (PowerShell, with Rust and the Visual Studio C++ build tools):
+
+```powershell
+py -m venv .venv; .venv\Scripts\pip install -r requirements.txt  # once
+packaging\windows\get-libraries.ps1    # once: libmpv and uv, into target\windows
+cargo run
+packaging\windows\build-zip.ps1        # build target\ytmu-*-windows-x64.zip
+```
+
+On macOS: `brew install mpv dylibbundler`, then `cargo run` or `packaging/macos/build-app.sh`. `.github/workflows/build.yml` tests, builds and starts the app on all three systems on every push to `main`, so Linux is also checked when developing on Windows. It doesn't run the tests that use YouTube, which often blocks such servers.
 
 GPUI tracks the latest stable Rust and guarantees no MSRV; if it stops compiling after an upgrade, try `rustup update stable` first.
 
@@ -51,6 +63,8 @@ Read `docs/DESIGN.md` before structural work: it has the crate layout, interface
 
 - `ytmusicapi` (search) and `yt-dlp` (streams) run inside a long-running Python helper owned by `ytmu-youtube`, speaking JSON lines over stdin/stdout. Starting it per request nearly doubles lookup time.
 - Finding a stream still takes about 5 s, mostly CPU, so it always runs in the background. Only the next queued track and the top search result are looked up early, one at a time; `lookups.rs` in `ytmu-ui` remembers what was found.
+- On Windows, start helper programs with `background_command` in `process.rs`, or a console window appears.
+- Release builds ignore `.venv`: `tools.rs` installs the packages in `~/.local/share/ytmu` and updates them weekly. To try that in a debug build that the driver can control, add `--config 'profile.dev.package.ytmu.debug-assertions=false'`.
 - When lookups start failing, update first: `.venv/bin/pip install -U -r requirements.txt`. YouTube changes often.
 - yt-dlp needs Deno. Ubuntu's QuickJS works but takes over 40 s per lookup.
 - YouTube extraction breaks often. yt-dlp's formats stay inside `ytmu-youtube`; an `AudioSource` may pass to the player, but views never use it.
