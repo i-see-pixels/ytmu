@@ -65,14 +65,22 @@ Text stays on one line and ends with "…" when it doesn't fit.
 | Sidebar width | 240 |
 | Top bar height | 64 |
 | Player bar height | 72 |
-| Content width | at most 860, centred |
+| Content width | pages at most 1400†, lists of tracks at most 860 |
 | Corner radius | 8 (search box†, sidebar items, chips), 4 (artwork) |
 
 ## Components
 
+**Title bar†:** on desktops that don't draw one, such as GNOME on Wayland, the top row with the logo and the search box is the title bar: dragging it moves the window, and a double click maximises it. The window buttons are GNOME's: 24 px circles, white 10% (15% under the mouse, 30% pressed), 13 apart and 12 from the edge, in the order set in the desktop. Window corners have a radius of 15.
+
 **Sidebar item:** 48 high, 8 from the sidebar's edges, 16 inner padding. 24 px icon, then the label 20 px after it.
 
 **Search box:** 480 × 42. Search icon, text, and a clear button once there is text. Searches on Enter.
+
+**Pages:** home, search, and one per album or playlist. Each has 48 px margins and is at most 1400 px wide†, so its left edge lines up with the search box. A back arrow in the left margin appears once there is somewhere to go back to; the mouse's back button does the same.
+
+**Home:** rows with a 24 px bold heading and two arrows at the right that move the row sideways. Songs are in columns of four, 300 px wide†, with 48 px artwork. Albums and playlists are cards, 168 px wide†: cover, then title and description of at most two lines each.
+
+**Album or playlist page:** a 200 px† cover beside the title (32 px bold), description, "12 songs • 48 min" and a white Play button, above the track rows. Choosing a track queues the rest of the list after it.
 
 **Track row:** 80 high with a divider below. 56 px artwork, 16 px gap, then title over "Artist • Album • Length". The whole row is clickable†: hovering lightens it and shows a play icon over the artwork. The current track keeps an icon over its artwork, and clicking it pauses or resumes. Rows can also be reached with Tab and chosen with Enter. Under the mouse, a button at the right adds the track to the queue, and turns into a check mark for 1.5 s.
 

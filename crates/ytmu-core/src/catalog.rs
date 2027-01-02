@@ -1,12 +1,18 @@
 use async_trait::async_trait;
 
-use crate::{AudioSource, Track, TrackId};
+use crate::{AudioSource, CollectionId, Shelf, Track, TrackId};
 
 /// Finds music, and the audio that belongs to it.
 #[async_trait]
 pub trait MusicCatalog: Send + Sync {
     /// Finds songs matching what the user typed, best match first.
     async fn search(&self, query: &str) -> Result<Vec<Track>, CatalogError>;
+
+    /// Suggestions for someone who isn't looking for anything in particular.
+    async fn home(&self) -> Result<Vec<Shelf>, CatalogError>;
+
+    /// The tracks of an album or playlist, in order.
+    async fn tracks(&self, id: &CollectionId) -> Result<Vec<Track>, CatalogError>;
 
     /// Recommends songs to play after this one. Can include the song itself.
     async fn similar(&self, id: &TrackId) -> Result<Vec<Track>, CatalogError>;

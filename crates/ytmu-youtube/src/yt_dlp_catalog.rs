@@ -8,7 +8,10 @@ use std::{
 use async_channel::Receiver;
 use async_trait::async_trait;
 use serde::{Deserialize, de::DeserializeOwned};
-use ytmu_core::{AudioSource, CatalogError, MusicCatalog, Track, TrackId};
+use ytmu_core::{
+    AudioSource, CatalogError, Collection, CollectionId, MusicCatalog, Shelf, ShelfItem, Track,
+    TrackId,
+};
 
 use crate::{
     helper::{Failure, FailureKind, Helper, Outcome, Request},
@@ -93,6 +96,19 @@ impl MusicCatalog for YtDlpCatalog {
         Ok(songs.into_iter().map(Track::from).collect())
     }
 
+    async fn home(&self) -> Result<Vec<Shelf>, CatalogError> {
+        let shelves: Vec<FoundShelf> = self.request(Request::Home).await?;
+        Ok(shelves.into_iter().map(Shelf::from).collect())
+    }
+
+    async fn tracks(&self, id: &CollectionId) -> Result<Vec<Track>, CatalogError> {
+        let request = Request::Tracks {
+            collection: id.as_str(),
+        };
+        let songs: Vec<Song> = self.request(request).await?;
+        Ok(songs.into_iter().map(Track::from).collect())
+    }
+
     async fn similar(&self, id: &TrackId) -> Result<Vec<Track>, CatalogError> {
         let request = Request::Similar { track: id.as_str() };
         let songs: Vec<Song> = self.request(request).await?;
@@ -136,6 +152,45 @@ impl From<Song> for Track {
             album: song.album,
             duration: song.duration.map(Duration::from_secs),
             artwork_url: song.artwork_url,
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct FoundShelf {
+    title: String,
+    items: Vec<FoundItem>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum FoundItem {
+    Song(Song),
+    Collection(FoundCollection),
+}
+
+#[derive(Deserialize)]
+struct FoundCollection {
+    id: String,
+    title: String,
+    description: String,
+    artwork_url: Option<String>,
+}
+
+impl From<FoundShelf> for Shelf {
+    fn from(shelf: FoundShelf) -> Self {
+        let items = shelf.items.into_iter().map(|item| match item {
+            FoundItem::Song(song) => ShelfItem::Track(song.into()),
+            FoundItem::Collection(found) => ShelfItem::Collection(Collection {
+                id: CollectionId::new(found.id),
+                title: found.title,
+                description: found.description,
+                artwork_url: found.artwork_url,
+            }),
+        });
+        Self {
+            title: shelf.title,
+            items: items.collect(),
         }
     }
 }
@@ -312,6 +367,27 @@ for line in sys.stdin:
             assert!(!track.artist.is_empty(), "{track:?}");
             assert!(track.duration.is_some() && track.artwork_url.is_some());
         }
+    }
+
+    #[test]
+    #[ignore = "needs the internet and the project's .venv"]
+    fn real_home_page_leads_to_tracks() {
+        let catalog = real_catalog();
+
+        let shelves = block_on(catalog.home()).unwrap();
+
+        assert!(shelves.len() >= 3, "{shelves:?}");
+        let mut items = shelves.iter().flat_map(|shelf| &shelf.items);
+        let collection = items.find_map(|item| match item {
+            ShelfItem::Collection(collection) => Some(collection),
+            ShelfItem::Track(_) => None,
+        });
+        let collection = collection.expect("an album or playlist");
+        assert!(collection.artwork_url.is_some(), "{collection:?}");
+
+        let tracks = block_on(catalog.tracks(&collection.id)).unwrap();
+        assert!(tracks.len() >= 3, "{tracks:?}");
+        assert!(tracks.iter().all(|track| track.duration.is_some()));
     }
 
     /// Uses the real helper and the real site:

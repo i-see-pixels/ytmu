@@ -8,6 +8,7 @@ use gpui_kit::{
         Disableable, Icon, Sizable, StyledExt,
         button::{Button, ButtonVariants},
         slider::{Slider, SliderEvent, SliderState},
+        window_corner_radii,
     },
     div,
     prelude::*,
@@ -18,7 +19,7 @@ use ytmu_core::{PlaybackState, Volume};
 use crate::{
     PlayerModel,
     artwork::artwork,
-    assets::SolidIcon,
+    assets::OwnIcon,
     format::{credits, format_time},
     spinner::Spinner,
     theme,
@@ -153,8 +154,8 @@ impl PlayerBar {
             PlaybackState::Resolving | PlaybackState::Buffering
         );
         let (icon, label) = match playback.state() {
-            PlaybackState::Playing => (SolidIcon::Pause, "Pause"),
-            _ => (SolidIcon::Play, "Play"),
+            PlaybackState::Playing => (OwnIcon::Pause, "Pause"),
+            _ => (OwnIcon::Play, "Play"),
         };
         let position = self.dragging_to.unwrap_or(playback.position());
         let time = playback
@@ -168,7 +169,7 @@ impl PlayerBar {
             .items_center()
             .gap_2()
             .child(
-                skip_button("previous", SolidIcon::Previous, "Previous")
+                skip_button("previous", OwnIcon::Previous, "Previous")
                     .disabled(!has_track)
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.player.update(cx, |player, cx| player.previous(cx));
@@ -189,7 +190,7 @@ impl PlayerBar {
                     })),
             )
             .child(
-                skip_button("next", SolidIcon::Next, "Next")
+                skip_button("next", OwnIcon::Next, "Next")
                     .disabled(!has_next)
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.player.update(cx, |player, cx| player.next(cx));
@@ -310,7 +311,7 @@ impl PlayerBar {
     }
 }
 
-fn skip_button(id: &'static str, icon: SolidIcon, label: &'static str) -> Button {
+fn skip_button(id: &'static str, icon: OwnIcon, label: &'static str) -> Button {
     Button::new(id)
         .ghost()
         .with_size(px(36.))
@@ -329,7 +330,8 @@ fn side_button(id: &'static str, icon: IconName, label: &'static str) -> Button 
 }
 
 impl Render for PlayerBar {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let corners = window_corner_radii(window, cx);
         let can_seek = self.player.read(cx).playback().can_seek();
 
         div()
@@ -342,6 +344,8 @@ impl Render for PlayerBar {
             .gap_4()
             .px_4()
             .bg(theme::player_bar())
+            .rounded_bl(corners.bottom_left)
+            .rounded_br(corners.bottom_right)
             .child(self.controls(cx))
             .child(self.track_info(cx))
             .child(self.volume_and_queue(cx))

@@ -12,14 +12,15 @@ use async_channel::{Receiver, Sender};
 use async_trait::async_trait;
 use gpui_kit::{AppContext, Entity, TestAppContext};
 use ytmu_core::{
-    AudioPlayer, AudioSource, CatalogError, MusicCatalog, PlayerError, PlayerEvent, Track, TrackId,
-    Volume,
+    AudioPlayer, AudioSource, CatalogError, CollectionId, MusicCatalog, PlayerError, PlayerEvent,
+    Shelf, Track, TrackId, Volume,
 };
 
 use crate::{PlayerModel, SearchModel, lookups::Lookups};
 
 type LookupResult = Result<AudioSource, CatalogError>;
 type SearchResult = Result<Vec<Track>, CatalogError>;
+type HomeResult = Result<Vec<Shelf>, CatalogError>;
 type Channel<T> = (Sender<T>, Receiver<T>);
 
 #[derive(Debug, Clone, PartialEq)]
@@ -88,6 +89,18 @@ impl Fakes {
         sender.try_send(result).expect("channel is open");
     }
 
+    /// Loading the home page waits until this is called.
+    pub fn finish_home(&self, result: HomeResult) {
+        let (sender, _) = channel(&self.catalog.home, "");
+        sender.try_send(result).expect("channel is open");
+    }
+
+    /// Loading an album or playlist waits until this is called for it.
+    pub fn finish_tracks(&self, id: &str, result: SearchResult) {
+        let (sender, _) = channel(&self.catalog.collections, id);
+        sender.try_send(result).expect("channel is open");
+    }
+
     pub fn send(&self, event: PlayerEvent) {
         self.events
             .0
@@ -127,6 +140,8 @@ struct FakeCatalog {
     lookups: Channels<LookupResult>,
     searches: Channels<SearchResult>,
     recommendations: Channels<SearchResult>,
+    home: Channels<HomeResult>,
+    collections: Channels<SearchResult>,
     looked_up: Mutex<Vec<String>>,
 }
 
@@ -144,6 +159,16 @@ impl MusicCatalog for FakeCatalog {
     async fn search(&self, query: &str) -> SearchResult {
         let (_, result) = channel(&self.searches, query);
         result.recv().await.expect("search channel is open")
+    }
+
+    async fn home(&self) -> HomeResult {
+        let (_, result) = channel(&self.home, "");
+        result.recv().await.expect("channel is open")
+    }
+
+    async fn tracks(&self, id: &CollectionId) -> SearchResult {
+        let (_, result) = channel(&self.collections, id.as_str());
+        result.recv().await.expect("channel is open")
     }
 
     async fn similar(&self, id: &TrackId) -> SearchResult {

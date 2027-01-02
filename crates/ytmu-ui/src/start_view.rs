@@ -2,14 +2,17 @@ use std::{sync::Arc, time::Duration};
 
 use gpui_kit::{
     AnyView, AppContext, Context, IntoElement, Render, Task, TestSupportExt, Window,
-    component::button::{Button, ButtonVariants},
+    component::{
+        button::{Button, ButtonVariants},
+        window_corner_radii,
+    },
     div,
     prelude::*,
     px,
 };
 use ytmu_core::{CatalogError, MusicCatalog};
 
-use crate::{spinner::Spinner, theme};
+use crate::{spinner::Spinner, theme, title_bar::title_bar};
 
 /// Usually everything is ready sooner than this, and then a message would only
 /// flash by.
@@ -99,29 +102,25 @@ impl StartView {
 }
 
 impl Render for StartView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let page = div()
-            .size_full()
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let message = div()
+            .flex_1()
             .flex()
             .flex_col()
             .items_center()
             .justify_center()
-            .gap_4()
-            .bg(theme::background())
-            .font_family(theme::FONT)
-            .text_size(theme::BODY_TEXT)
-            .text_color(theme::secondary_text());
+            .gap_4();
 
-        match &self.state {
-            State::Ready(view) => view.clone().into_any_element(),
+        let message = match &self.state {
+            State::Ready(view) => return view.clone().into_any_element(),
             State::Waiting {
                 show_message: false,
-            } => page.into_any_element(),
-            State::Waiting { show_message: true } => page
+            } => message.into_any_element(),
+            State::Waiting { show_message: true } => message
                 .child(Spinner::page())
                 .child("Getting ready. The first time, this takes about a minute.")
                 .into_any_element(),
-            State::Failed(reason) => page
+            State::Failed(reason) => message
                 .child(
                     div()
                         .id("start-error")
@@ -138,7 +137,20 @@ impl Render for StartView {
                         .on_click(cx.listener(|this, _, window, cx| this.retry(window, cx))),
                 )
                 .into_any_element(),
-        }
+        };
+
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .rounded(window_corner_radii(window, cx).top_left)
+            .bg(theme::background())
+            .font_family(theme::FONT)
+            .text_size(theme::BODY_TEXT)
+            .text_color(theme::secondary_text())
+            .child(title_bar(div(), window, cx))
+            .child(message)
+            .into_any_element()
     }
 }
 
@@ -166,8 +178,9 @@ mod tests {
         });
 
         let (_view, cx) = cx.add_window_view(|window, cx| {
-            let open = move |_, window: &mut Window, cx: &mut Context<StartView>| {
-                cx.new(|cx| AppView::new(search, player, window, cx)).into()
+            let open = move |catalog, window: &mut Window, cx: &mut Context<StartView>| {
+                cx.new(|cx| AppView::new(catalog, search, player, window, cx))
+                    .into()
             };
             StartView::new(connect, open, window, cx)
         });

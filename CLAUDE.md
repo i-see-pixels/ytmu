@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 `ytmu` is a desktop music player for YouTube in Rust. It is **audio only: it never shows video**. It is built on [GPUI](https://gpui.rs) (Zed's GPU-accelerated UI framework). Targets are Linux, macOS and Windows. **Linux comes first**, but platform-specific code must stay isolated so the other two can be added later.
 
-**Status (2027-01-02):** steps 1 to 8 of the build order in `docs/DESIGN.md` are done, and step 9 (Windows and macOS) is written but not yet tried on a real computer. The user can test Windows, but has no Mac. The app searches YouTube Music's songs and plays the one you click, with play/pause, seek, volume and a queue that continues with YouTube Music's recommendations, and media keys work on Linux, and it can be packaged as a `.deb`.
+**Status (2027-01-02):** steps 1 to 8 of the build order in `docs/DESIGN.md` are done, and step 9 (Windows and macOS) is written but not yet tried on a real computer. The user can test Windows, but has no Mac. Step 10 (home page, album and playlist pages) is done too; ideas for later are listed there. The app shows YouTube Music's home page, albums and playlists, searches its songs and plays the one you click, with play/pause, seek, volume and a queue that continues with YouTube Music's recommendations, and media keys work on Linux, and it can be packaged as a `.deb`.
 
 ## Working with the user
 
@@ -84,4 +84,5 @@ Checked against the `gpui` 0.3.0 source. GPUI is pre-1.0 with breaking releases,
 - State lives in `Entity<T>`; after changing it, call `cx.notify()` to trigger a re-render.
 - Never block the foreground thread: do network, subprocess and decoding work in background tasks. A `Task` is cancelled when dropped, so store it or detach it.
 - UI tests use `#[gpui_kit::test]` with `TestAppContext`, and the `test-support` feature in dev-dependencies. Give an element an `.id(..)` and `.test_support()` so tests can `find` it; see `TESTING.md` in the `gpui-kit` crate source.
+- GNOME on Wayland, which the user has, doesn't draw title bars, so `title_bar.rs` makes the top row one. Running without `WAYLAND_DISPLAY` tests X11 instead, where the desktop draws one: check window changes on both. `gnome-shell --headless` in a `dbus-run-session` gives a hidden Wayland desktop.
 - `ytmu-ui` tests use the fake catalog and player in `fakes.rs`. To check the real app, build with `--features gpui-kit/driver` and set `GPUI_KIT_DRIVER=stdin`; it then takes commands such as `click id:play-pause`, `key a b enter` or `find id:track-0` (see `src/driver.rs` in `gpui-kit`). Its `screenshot` command doesn't work on Linux.

@@ -3,9 +3,12 @@
 mod app_view;
 mod artwork;
 mod assets;
+mod collection_page;
 mod format;
+mod home_page;
 mod lookups;
 mod media_session;
+mod page;
 mod player_bar;
 mod player_model;
 mod queue_panel;
@@ -14,6 +17,8 @@ mod search_results;
 mod spinner;
 mod start_view;
 mod theme;
+mod title_bar;
+mod track_list;
 
 #[cfg(test)]
 mod fakes;

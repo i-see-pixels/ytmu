@@ -23,6 +23,22 @@ pub fn credits(track: &Track) -> String {
     join([Some(track.artist.clone()), track.album.clone()])
 }
 
+/// "12 songs • 48 min", for an album or playlist.
+pub fn describe_all(tracks: &[Track]) -> String {
+    let count = match tracks.len() {
+        1 => "1 song".into(),
+        count => format!("{count} songs"),
+    };
+    let total: Duration = tracks.iter().filter_map(|track| track.duration).sum();
+    let minutes = total.as_secs().div_ceil(60);
+    let length = match (minutes / 60, minutes % 60) {
+        (0, 0) => None,
+        (0, minutes) => Some(format!("{minutes} min")),
+        (hours, minutes) => Some(format!("{hours} hr {minutes} min")),
+    };
+    join([Some(count), length])
+}
+
 fn join(parts: [Option<String>; 2]) -> String {
     let known = parts.into_iter().flatten().filter(|part| !part.is_empty());
     known.collect::<Vec<_>>().join(" • ")
@@ -38,6 +54,18 @@ mod tests {
         assert_eq!(format_time(Duration::from_secs(5)), "0:05");
         assert_eq!(format_time(Duration::from_secs(205)), "3:25");
         assert_eq!(format_time(Duration::from_secs(3_725)), "1:02:05");
+    }
+
+    #[test]
+    fn describes_a_list() {
+        let mut long = track("a");
+        long.duration = Some(Duration::from_secs(3_600));
+        let mut short = track("b");
+        short.duration = Some(Duration::from_secs(61));
+
+        assert_eq!(describe_all(&[track("c")]), "1 song");
+        assert_eq!(describe_all(&[short.clone()]), "1 song • 2 min");
+        assert_eq!(describe_all(&[long, short]), "2 songs • 1 hr 2 min");
     }
 
     #[test]

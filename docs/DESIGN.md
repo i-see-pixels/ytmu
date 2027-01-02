@@ -97,6 +97,8 @@ A sketch; exact signatures are settled when they are built.
 #[async_trait]                  // lets the UI hold any catalog as `dyn MusicCatalog`
 trait MusicCatalog {            // implemented by ytmu-youtube
     async fn search(&self, query: &str) -> Result<Vec<Track>, CatalogError>;
+    async fn home(&self) -> Result<Vec<Shelf>, CatalogError>;
+    async fn tracks(&self, id: &CollectionId) -> Result<Vec<Track>, CatalogError>;  // of an album or playlist
     async fn similar(&self, id: &TrackId) -> Result<Vec<Track>, CatalogError>;
     async fn resolve(&self, id: &TrackId) -> Result<AudioSource, CatalogError>;
 }
@@ -204,6 +206,9 @@ Each step runs on its own.
 7. Media keys on Linux (MPRIS). **Done.**
 8. Packaging for Linux: a `.deb` with a menu entry and icon. **Done.**
 9. macOS and Windows. **Written; not yet tried on a real computer.** GitHub Actions (`.github/workflows/build.yml`) does this for all three systems: it runs the tests, builds the app, starts it and takes a screenshot.
+10. Home page, and pages for albums and playlists. **Done.**
+
+Ideas for later, from YouTube Music, in the suggested order: a Now Playing page with lyrics; artist pages, search for albums and artists, and search suggestions; Explore (new releases, charts, moods); shuffle, repeat and radio; a library of liked songs and history on this computer; keyboard shortcuts. Their data loads without an account. Signing in to YouTube is left out, because it means handling the user's login cookies.
 
 ## Risks
 

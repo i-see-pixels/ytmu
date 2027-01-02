@@ -19,10 +19,15 @@ pub struct Queue {
 impl Queue {
     /// Replaces everything with one track.
     pub fn restart(&mut self, track: Track) {
+        self.replace(vec![track]);
+    }
+
+    /// Replaces everything with these tracks, all chosen by the user.
+    pub fn replace(&mut self, tracks: Vec<Track>) {
         *self = Self {
-            tracks: vec![track],
             current: 0,
-            chosen: 1,
+            chosen: tracks.len(),
+            tracks,
         };
     }
 
@@ -135,6 +140,18 @@ mod tests {
         assert_eq!(queue.add(track("d")), 5);
         assert_eq!(ids(&queue), ["a", "b", "c", "x", "y", "d", "z"]);
         assert_eq!(queue.recommended_index(), 6);
+    }
+
+    #[test]
+    fn an_album_replaces_the_queue() {
+        let mut queue = queue(2);
+
+        queue.replace(vec![track("x"), track("y")]);
+        queue.recommend(vec![track("z")]);
+
+        assert_eq!(ids(&queue), ["x", "y", "z"]);
+        assert_eq!(queue.current_index(), 0);
+        assert_eq!(queue.recommended_index(), 2);
     }
 
     #[test]

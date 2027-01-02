@@ -44,10 +44,12 @@ fn run() -> Result<(), Box<dyn Error>> {
     // Called when the catalog is ready, to put the app in the window.
     let open = move |catalog: Arc<dyn MusicCatalog>, window: &mut Window, cx: &mut App| {
         let search = cx.new(|_| SearchModel::new(Arc::clone(&catalog)));
-        let player = cx.new(|cx| PlayerModel::new(catalog, Box::new(player), events, cx));
+        let player =
+            cx.new(|cx| PlayerModel::new(Arc::clone(&catalog), Box::new(player), events, cx));
         let (media_controls, media_commands) = ytmu_media::start(window);
         ytmu_ui::connect_media_controls(&player, media_controls, media_commands, cx);
-        cx.new(|cx| AppView::new(search, player, window, cx)).into()
+        cx.new(|cx| AppView::new(catalog, search, player, window, cx))
+            .into()
     };
 
     gpui_kit::application()

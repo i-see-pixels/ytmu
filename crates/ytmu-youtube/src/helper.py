@@ -9,6 +9,12 @@ stdout. Replies carry the id of their request and may come in any order:
     {"id": 2, "method": "similar", "track": "sMcWOaJFuw0"}
     {"id": 2, "ok": [{"id": "LrM_Y39Gmhk", ...}]}
 
+    {"id": 3, "method": "home"}
+    {"id": 3, "ok": [{"title": "New releases", "items": [{"collection": {...}}, ...]}]}
+
+    {"id": 4, "method": "tracks", "collection": "OLAK5uy_..."}
+    {"id": 4, "ok": [{"id": "sMcWOaJFuw0", ...}]}
+
     {"id": 1, "method": "resolve", "track": "sMcWOaJFuw0"}
     {"id": 1, "ok": {"url": "https://...", "expires": 1798900000}}
     {"id": 1, "error": {"kind": "unavailable", "message": "..."}}
@@ -23,14 +29,17 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import parse_qs, urlsplit
 
-# Searches and recommendations have their own workers, so they never wait behind slow lookups.
+# Everything but lookups has its own workers, so they never wait behind slow lookups.
 # One for looking ahead, one for the track the user chose, and one in case the
 # user changes their mind, as a lookup that has started can't be stopped.
 RESOLVE_WORKERS = 3
 # Two, so that a stalled search doesn't hold up the next one.
 SEARCH_WORKERS = 2
 SEARCH_LIMIT = 20
+HOME_SHELVES = 12
+COLLECTION_LIMIT = 200
 ARTWORK_WIDTH = 112
+COVER_WIDTH = 226
 
 # Keep the real stdout for replies, and send everything else that gets printed,
 # including by child processes, to stderr.
@@ -94,17 +103,65 @@ def music():
 
 
 def to_track(song, thumbnails, duration):
-    # The smallest image that is still sharp, as some are as large as a video.
-    sharp = [image for image in thumbnails if image["width"] >= ARTWORK_WIDTH]
-    artwork = (sharp or thumbnails or [{"url": None}])[0 if sharp else -1]
     return {
         "id": song["videoId"],
         "title": song["title"],
-        "artists": [artist["name"] for artist in song.get("artists") or []],
+        "artists": artists(song),
         "album": (song.get("album") or {}).get("name"),
         "duration": duration,
-        "artwork_url": artwork["url"],
+        "artwork_url": pick_image(thumbnails, ARTWORK_WIDTH),
     }
+
+
+def artists(item):
+    return [artist["name"] for artist in item.get("artists") or []]
+
+
+def pick_image(images, width):
+    """The smallest image that is still sharp, as some are as large as a video."""
+    sharp = [image for image in images if image["width"] >= width]
+    if sharp:
+        return sharp[0]["url"]
+    return images[-1]["url"] if images else None
+
+
+def home(request):
+    shelves = [
+        {
+            "title": shelf["title"],
+            "items": [item for item in map(to_shelf_item, shelf["contents"]) if item],
+        }
+        for shelf in music().get_home(limit=HOME_SHELVES)
+    ]
+    return [shelf for shelf in shelves if shelf["items"]]
+
+
+def to_shelf_item(item):
+    """None for what ytmu can't show, such as artists and podcasts."""
+    if not item:
+        return None
+    images = item.get("thumbnails") or []
+    if item.get("videoId"):
+        return {"song": to_track(item, images, None)}
+    # Albums have their songs in a playlist too.
+    playlist = item.get("audioPlaylistId") or item.get("playlistId")
+    if not playlist:
+        return None
+    return {
+        "collection": {
+            "id": playlist,
+            "title": item["title"],
+            "description": item.get("description") or ", ".join(artists(item)),
+            "artwork_url": pick_image(images, COVER_WIDTH),
+        }
+    }
+
+
+def tracks(request):
+    # Without an account, YouTube Music's album and playlist pages have a form
+    # that ytmusicapi can't read. The queue it would play has the same songs.
+    queue = music().get_watch_playlist(playlistId=request["collection"], limit=COLLECTION_LIMIT)
+    return from_queue(queue)
 
 
 def search(request):
@@ -118,10 +175,13 @@ def search(request):
 
 def similar(request):
     """The songs YouTube Music itself would play after this one."""
-    songs = music().get_watch_playlist(videoId=request["track"], radio=True)["tracks"]
+    return from_queue(music().get_watch_playlist(videoId=request["track"], radio=True))
+
+
+def from_queue(queue):
     return [
         to_track(song, song.get("thumbnail") or [], seconds(song.get("length")))
-        for song in songs
+        for song in queue["tracks"]
         if song.get("videoId") and song.get("videoType") != "MUSIC_VIDEO_TYPE_PODCAST_EPISODE"
     ]
 
@@ -202,6 +262,8 @@ def main():
     quick = ThreadPoolExecutor(SEARCH_WORKERS)
     methods = {
         "search": (search, quick),
+        "home": (home, quick),
+        "tracks": (tracks, quick),
         "similar": (similar, quick),
         "resolve": (resolve, ThreadPoolExecutor(RESOLVE_WORKERS)),
     }

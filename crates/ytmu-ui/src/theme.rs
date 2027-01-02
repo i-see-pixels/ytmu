@@ -13,17 +13,27 @@ pub const FONT: &str = "Roboto";
 pub const SIDEBAR_WIDTH: Pixels = px(240.);
 pub const TOP_BAR_HEIGHT: Pixels = px(64.);
 pub const PLAYER_BAR_HEIGHT: Pixels = px(72.);
-pub const CONTENT_MAX_WIDTH: Pixels = px(860.);
+/// Pages and the search box share their left edge.
+pub const PAGE_MAX_WIDTH: Pixels = px(1400.);
+pub const PAGE_PADDING: Pixels = px(48.);
+pub const LIST_MAX_WIDTH: Pixels = px(860.);
 pub const SEARCH_BOX_WIDTH: Pixels = px(480.);
 pub const TRACK_ROW_HEIGHT: Pixels = px(80.);
 pub const TRACK_ARTWORK: Pixels = px(56.);
 pub const QUEUE_WIDTH: Pixels = px(360.);
 pub const QUEUE_ROW_HEIGHT: Pixels = px(56.);
 pub const QUEUE_ARTWORK: Pixels = px(32.);
+pub const CARD_WIDTH: Pixels = px(168.);
+pub const SONG_COLUMN_WIDTH: Pixels = px(300.);
+pub const SONG_ARTWORK: Pixels = px(48.);
+pub const HEADER_ARTWORK: Pixels = px(200.);
 pub const PLAYER_ARTWORK: Pixels = px(40.);
 pub const RADIUS: Pixels = px(8.);
 pub const ARTWORK_RADIUS: Pixels = px(4.);
+/// As in GNOME's own apps. Only used where ytmu draws the window's edge.
+pub const WINDOW_RADIUS: Pixels = px(15.);
 
+pub const PAGE_TITLE_TEXT: Pixels = px(32.);
 pub const DISPLAY_TEXT: Pixels = px(24.);
 pub const NAVIGATION_TEXT: Pixels = px(16.);
 pub const BODY_TEXT: Pixels = px(14.);
@@ -75,7 +85,9 @@ pub fn artwork_overlay() -> Hsla {
 pub fn init(cx: &mut App) {
     gpui_kit::init(cx);
     Theme::change(ThemeMode::Dark, None, cx);
-    Theme::global_mut(cx).font_family = FONT.into();
+    let theme = Theme::global_mut(cx);
+    theme.font_family = FONT.into();
+    theme.window_radius = WINDOW_RADIUS;
 
     let fonts: [&'static [u8]; 3] = [
         include_bytes!("../fonts/Roboto-Regular.ttf"),

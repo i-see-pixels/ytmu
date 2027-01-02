@@ -108,6 +108,19 @@ impl PlayerModel {
         self.play_from_queue(0, cx);
     }
 
+    /// Plays these tracks in order, starting with the one at `index`. They
+    /// replace the queue.
+    pub fn play_all(&mut self, tracks: Vec<Track>, index: usize, cx: &mut Context<Self>) {
+        self.recommendations = None;
+        self.queue.replace(tracks);
+        self.play_from_queue(index, cx);
+    }
+
+    /// Whether this is the track in the player bar.
+    pub fn is_current(&self, track: &Track) -> bool {
+        self.playback.track().map(|track| &track.id) == Some(&track.id)
+    }
+
     /// Plays a track that is already in the queue.
     pub fn play_from_queue(&mut self, index: usize, cx: &mut Context<Self>) {
         self.failures = 0;
